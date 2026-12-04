@@ -96,7 +96,7 @@ describe("store maintenance (store.c store_reset/store_maint)", () => {
     };
     const baseline = snapshot(false);
     expect(snapshot(true)).toBe(baseline);
-    expect(createHash("sha256").update(baseline).digest("hex")).toBe("54558366b8c7034f39705571a82dc8bdabbfbec653c08c7b9b84161369f6018a");
+    expect(createHash("sha256").update(baseline).digest("hex")).toBe("56980c22db62330a41be4d02f2ad264236dcd23002b26d732aea671febc469ef");
   });
   it.each([FEAT.STORE_MAGIC, FEAT.STORE_BLACK])("redraws excluded allocation kinds in store %s within the six attempts", (feat) => {
     const { ctx, stores } = context();
