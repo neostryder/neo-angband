@@ -41,6 +41,7 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
     const title = doc.createElement("div");
     const body = doc.createElement("div");
     const host = panel.modal ? createModUi(pluginId, doc).openPanel({ id: panel.id, modal: true, ...(panel.title ? { label: panel.title } : {}) }) : undefined;
+    const dialog = compartmentRuntime ? compartmentRuntime.membraneTarget(host?.root.host) : host?.root.host;
     root.setAttribute("role", "region");
     root.setAttribute("aria-label", panel.title ?? `${pluginId} panel`);
     root.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:20;max-width:min(28rem,calc(100vw - 32px));background:#18181f;color:#d8d8dc;border:1px solid #404052;border-radius:6px;padding:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,0.35)"; // palette-exempt: host-owned DOM panel, matching crash-screen.ts
@@ -73,6 +74,7 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
       unsuspend();
       offOwner();
       inputEvents.removeEventListener("keydown", onKey, true);
+      dialog?.removeEventListener("keydown", onDomKey);
       panels.delete(panelKey);
       onDismiss?.();
     };
@@ -85,6 +87,23 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
         return true;
       },
     });
+    const useShortcut = (event: KeyboardEvent): boolean => {
+      if (!host || !active() || event.ctrlKey || event.altKey || event.metaKey) return false;
+      const element = host.root.activeElement;
+      const focused = compartmentRuntime ? compartmentRuntime.membraneTarget(element) : element;
+      if (event.key !== "Enter" && focused instanceof HTMLElement && focused.matches("input[type=text]")) return false;
+      const shortcut = [...root.querySelectorAll<HTMLButtonElement>("button[data-key]:not(:disabled)")]
+        .find((button) => button.dataset.key === event.key);
+      if (!shortcut) return false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat && !event.isComposing) shortcut.click();
+      return true;
+    };
+    const onDomKey = (event: Event): void => {
+      // The input door leaves real keyboard events with the focused dialog.
+      if (event instanceof KeyboardEvent) useShortcut(event);
+    };
     const onKey = (event: KeyboardEvent): void => {
       if (!active() || (!host && !root.contains(doc.activeElement))) return;
       if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -94,18 +113,11 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
         if (host) closeTopModPanel();
         close(); return;
       }
+      if (useShortcut(event)) return;
       const controls = [...root.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),a[href]")];
       const focusedElement = host?.root.activeElement ?? doc.activeElement;
       const focused = compartmentRuntime ? compartmentRuntime.membraneTarget(focusedElement) : focusedElement;
       const editing = focused instanceof HTMLElement && focused.matches("input[type=text]");
-      const shortcut = host && (!editing || event.key === "Enter")
-        ? controls.find((control) => control.dataset.key === event.key) : undefined;
-      if (shortcut) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!event.repeat && !event.isComposing) shortcut.click();
-        return;
-      }
       if (editing && ["ArrowLeft", "ArrowRight", "2", "4", "6", "8"].includes(event.key)) return;
       if (["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "2", "4", "6", "8"].includes(event.key)) {
         if (!controls.length) return;
@@ -122,6 +134,7 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
       }
     };
     inputEvents.addEventListener("keydown", onKey, true);
+    dialog?.addEventListener("keydown", onDomKey);
     const mounted = { root, title, body, emit, unsuspend, close, ...(host ? { host } : {}) };
     panels.set(panelKey, mounted);
     draw(panel.id, mounted, panel);
