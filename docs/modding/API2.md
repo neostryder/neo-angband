@@ -508,7 +508,7 @@ With `profiles:manage`, a Worker can call `manage.mods.snapshot()`, which return
 
 Snapshot, subscription, and refresh responses on the mod-facing side leave out stored consent, settings, payload digests, and pending confirmations. A mod cannot resolve a confirmation or change the third-party consent switch. Recording permissions always asks the host for a decision, even when the mod already holds every requested grant, and that request alone never turns a session grant into a stored decision.
 
-`manage.screens.take({ mods })` draws the mod manager instead of the game's own, under `screens:manage`. The Game menu or title screen closes before the handler runs, so the handler can open a panel. Each handler is a function that returns when the player closes the screen. If the handler throws, rejects, or returns `false`, the game's own Mods screen opens instead. Name only the screens the mod draws. The mod manager is the only screen a mod can take, and the game refuses any other screen. A second mod cannot take a screen that is already held, and the hold ends when the mod stops.
+`manage.screens.take({ mods })` draws the mod manager instead of the game's own, under `screens:manage`. Each handler is a function that returns when the player closes the screen, and the game opens it from both the game menu and the title screen. If the handler throws or rejects, the game's own Mods screen opens instead. Name only the screens the mod draws; today the mod manager is the only one a mod can take, and a call that names another is refused. A second mod cannot take a screen that is already held, and the hold ends when the mod stops.
 
 
 ## Worker spawning and shared data

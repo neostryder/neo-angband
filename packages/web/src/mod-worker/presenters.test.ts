@@ -337,13 +337,9 @@ describe("serialized Worker presenters", () => {
 
   it("keeps a host route to the permission screen and ignores stale screen buttons", async () => {
     const select = vi.fn();
-    const describe = vi.fn(() => description);
-    const f = await fixture(["screens:manage"], describe, select);
+    const f = await fixture(["screens:manage"], () => description, select);
     const registered = f.replace("ui.management.replace"); await flush(); await registered;
-    let run: (() => Promise<boolean>) | undefined;
-    expect(await openTakenScreen("mods", (open) => { run = open; })).toBe(true);
-    expect(describe).not.toHaveBeenCalled();
-    const shown = run!(); await flush();
+    const shown = openTakenScreen("mods"); await flush();
     const stale = button("<b>Pick</b>");
     button("Permissions and game controls").click(); await flush();
     expect(await shown).toBe(false);

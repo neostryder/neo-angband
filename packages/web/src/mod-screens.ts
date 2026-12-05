@@ -8,7 +8,7 @@
  */
 import type { Api2ScreenHandler, Api2ScreenKey } from "@rpgm-tools/neo-angband-mod-sdk";
 import { log } from "./logging";
-import { workerManagementOwner } from "./mod-worker/presenters";
+import { openWorkerManagementScreen } from "./mod-worker/presenters";
 import { isCoreDrawn, withCoreDrawing } from "./core-drawn";
 import { suspendModPanels } from "./panel-runtime";
 
@@ -48,24 +48,20 @@ export function takeScreens(modId: string, handlers: Partial<Record<Api2ScreenKe
   };
 }
 
-/** The result indicates whether the screen opened or, with a deferral callback, whether the run was queued. */
-export async function openTakenScreen(key: Api2ScreenKey, defer?: (run: () => Promise<boolean>) => void): Promise<boolean> {
+/** Run the mod's screen if one is held; answers whether the player was shown it. */
+export async function openTakenScreen(key: Api2ScreenKey): Promise<boolean> {
   if (isCoreDrawn("core:mods")) return false;
-  const worker = key === "mods" ? workerManagementOwner() : undefined;
+  const worker = key === "mods" ? openWorkerManagementScreen() : undefined;
+  if (worker) return worker;
   const held = taken.get(key);
-  const run = worker ?? (held && (async () => {
-    if (taken.get(key) !== held) return false;
-    try {
-      return (await held.handler()) !== false;
-    } catch (err) {
-      log.error("mods", `${held.modId} could not open the ${key} screen; the game's own screen opens instead:`, err);
-      return false;
-    }
-  }));
-  if (!run) return false;
-  if (!defer) return run();
-  defer(run);
-  return true;
+  if (!held) return false;
+  try {
+    await held.handler();
+    return true;
+  } catch (err) {
+    log.error("mods", `${held.modId} could not open the ${key} screen; the game's own screen opens instead:`, err);
+    return false;
+  }
 }
 
 /** Forget every hold (tests and a full reload). */
