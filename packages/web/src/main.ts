@@ -8089,8 +8089,6 @@ async function buildModManagerDeps(): Promise<ModManagerDeps> {
 }
 
 async function openModManager(opts?: { resume?: boolean }): Promise<void> {
-  /* A replacement can decline, so the host manager remains the recovery path. */
-  if (await openTakenScreen("mods")) return;
   const deps = await modManagerDeps();
   if (opts?.resume === false) {
     /* Every apply route in the manager uses this callback. A title visit must
@@ -8133,18 +8131,14 @@ let gameMenuCursor = 0;
  */
 async function openGameMenu(): Promise<void> {
   for (;;) {
-    let action: (() => Promise<void>) | undefined;
+    let action: (() => Promise<boolean | void>) | undefined;
     const again = await openModal(() => gameMenuOnce((run) => { action = run; }));
-    if (action) {
-      await action();
-      return;
-    }
-    if (!again) return;
+    if (!(action ? await action() : again)) return;
   }
 }
 
 /** One pass of the game menu. False means "stop showing it". */
-async function gameMenuOnce(onModAction: (run: () => Promise<void>) => void): Promise<boolean> {
+async function gameMenuOnce(onModAction: (run: () => Promise<boolean | void>) => void): Promise<boolean> {
   const entries = gameMenuEntries({ canQuit: desktopQuitAvailable(),
     ...(installedFrontend.views.length > 1 ? { activeView: installedFrontend.views.find((view) => view.id === installedFrontend.id)!.name } : {}),
   });
@@ -8207,9 +8201,16 @@ async function gameMenuOnce(onModAction: (run: () => Promise<void>) => void): Pr
     case "cycle-view":
       installedFrontend.cycle();
       return false;
-    case "mods":
-      await openModManager();
+    case "mods": {
+      const taken = await openTakenScreen("mods", (run) => {
+        onModAction(async () => {
+          if (!(await run())) await openModal(openModManager);
+          return true;
+        });
+      });
+      if (!taken) await openModManager();
       break;
+    }
     case "help":
       await runHelp(term, rogueLikeKeys());
       break;
@@ -15486,7 +15487,9 @@ async function bootMenus(): Promise<void> {
       continue;
     }
     if (choice === "mods") {
-      await openModal(() => openModManager({ resume: false }));
+      if (!(await openTakenScreen("mods"))) {
+        await openModal(() => openModManager({ resume: false }));
+      }
       continue;
     }
     if (choice === "look" || choice === "enable-look") {

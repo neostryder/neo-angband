@@ -53,6 +53,7 @@ still calls itself.
 
 ### Fixed
 - [Visible] [Modding-API] **The Mods screen recognizes six fields that Core reads from mod records.** The unknown-field check accepts `type` on monster spells, `light-curse` on ego items, artifacts, and curses, `curse` on ego items, and `exp` on classes.
+- [Visible] [Modding-API] **Mods that replace the Mods screen can open a panel from the Game menu or the title screen.** The game opens its own Mods screen if the replacement fails. (neostryder/neo-angband#527)
 
 ## [1.23.0-beta.5] - 2026-11-17
 

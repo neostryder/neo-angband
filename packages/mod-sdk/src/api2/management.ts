@@ -73,8 +73,8 @@ export interface Api2ManagedLook {
 /** The screens a mod can draw in place of the game's own. Only the mod manager can be taken today. */
 export type Api2ScreenKey = "mods";
 
-/** Draws one screen. It resolves when the player closes it; a rejection hands the screen back to the game's own. */
-export type Api2ScreenHandler = () => void | Promise<void>;
+/** The handler resolves when the player closes the screen. False or a rejection opens the game's own screen. */
+export type Api2ScreenHandler = () => void | false | Promise<void | false>;
 
 /** Taking over the game's own screens, under `screens:manage`. */
 export interface Api2ManagedScreens {
