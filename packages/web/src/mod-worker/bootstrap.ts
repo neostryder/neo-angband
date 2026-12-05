@@ -8,7 +8,7 @@
  * and a hook that has to answer inside a turn is declared as a policy table.
  */
 
-import type { Api2ModDefinition, Api2StoreNegotiation, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2ModDefinition, ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
 import type { HostToModWorker, ModWorkerToHost, WorkerDefinitionSummary, WorkerJson, WorkerMeta } from "./protocol";
 
 /** The end of the host channel the bootstrap talks through: a MessagePort, or a Worker's own scope. */
@@ -41,7 +41,6 @@ export function installModWorkerBootstrap(
   let epoch = 0;
   let meta: WorkerMeta | null = null;
   let definition: Api2ModDefinition | null = null;
-  let storeNegotiation: Api2StoreNegotiation | undefined;
   let declared: Record<string, unknown> = {};
   let started = false;
   let mod: ModApi2 | null = null;
@@ -319,17 +318,11 @@ export function installModWorkerBootstrap(
       else misplaced.push(name);
     }
     const policies = d.policies?.(context);
-    if (m.granted.includes("registry:store")) storeNegotiation = d.storeNegotiation?.(context);
-    if (storeNegotiation && (typeof storeNegotiation.quote !== "function" ||
-      (storeNegotiation.settled !== undefined && typeof storeNegotiation.settled !== "function"))) {
-      throw new Error("its store negotiation policy must provide a quote function and an optional settled function");
-    }
     return {
       api: d.api,
       notify: Object.keys(declared),
       misplaced,
       policies: policies === undefined ? null : plain(policies),
-      ...(storeNegotiation ? { storeNegotiation: true } : {}),
       migrateBag: typeof d.migrateBag === "function",
       prefsVersion: d.prefs !== undefined && typeof d.prefs.version === "number" ? d.prefs.version : null,
       installVersion: d.install !== undefined && typeof d.install.version === "number" ? d.install.version : null,
@@ -383,23 +376,6 @@ export function installModWorkerBootstrap(
       } else if (q.kind === "install.migrate") {
         if (!definition?.install) throw new Error("this mod declares no install migration");
         value = await definition.install.migrate(q.value as never, q.fromVersion);
-      } else if (q.kind === "store.quote" || q.kind === "store.settled") {
-        if (!mod || !storeNegotiation) throw new Error(wording.denied);
-        if (q.kind === "store.settled") {
-          await storeNegotiation.settled?.(mod, freeze(q.result));
-        } else {
-          const decision: unknown = await storeNegotiation.quote(mod, freeze(q.quote));
-          if (decision && typeof decision === "object" && !Array.isArray(decision)) {
-            const fields = Reflect.ownKeys(decision);
-            if (fields.length <= 2 && fields.every((key) => typeof key === "string")) {
-              // JSON would otherwise drop undefined fields before the host can reject them.
-              value = Object.fromEntries(fields.map((key) => {
-                const field: unknown = Object.getOwnPropertyDescriptor(decision, key)?.value;
-                return [key, typeof field === "string" || typeof field === "number" ? field : null];
-              }));
-            }
-          }
-        }
       } else if (q.kind === "presentation") {
         const handler = presenterCallbacks.get(q.callbackId);
         if (!handler) throw new Error("this presenter is no longer registered");

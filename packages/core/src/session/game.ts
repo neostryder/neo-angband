@@ -92,7 +92,7 @@ import type {
   PlayerCommand,
 } from "../game/context.js";
 import { monsterGroupAssign, monsterGroupsVerify } from "../game/mon-group.js";
-import { floorCarry, floorObjectForUse, floorPile, squareHoldsObject } from "../game/floor.js";
+import { floorCarry, floorObjectForUse, floorPile } from "../game/floor.js";
 import type { FloorEnv } from "../game/floor.js";
 import { installPickup } from "../game/pickup.js";
 import { IgnoreSettings, ignoreItemOk } from "../obj/ignore.js";
@@ -222,7 +222,6 @@ import {
 import type { BuyResult, SellResult, TxnKnowledge } from "../store/transact.js";
 import { storeCheckNum } from "../store/store.js";
 import { installStoreCommands } from "../store/store-cmd.js";
-import { makeStoreNegotiation } from "../store/negotiate.js";
 import { priceItem } from "../store/price.js";
 import {
   addMonsterMessage,
@@ -643,12 +642,6 @@ export interface StartedGame {
    * floor_object_for_use rather than a gear handle.
    */
   sellFloor: (store: Store, obj: GameObject, amt: number) => SellResult;
-  /** Null preserves the fixed-price path when no negotiation policy applies. */
-  negotiateBuy: (store: Store, obj: GameObject, amt: number) => Promise<BuyResult> | null;
-  negotiateSell: (store: Store, handle: number, amt: number) => Promise<SellResult> | null;
-  negotiateSellFloor: (store: Store, obj: GameObject, amt: number) => Promise<SellResult> | null;
-  negotiates: (store: Store, direction: "buy" | "sell") => boolean;
-  cancelNegotiation: () => void;
   /**
    * price_item for display: the per-item price the player pays (storeBuying
    * false) or is offered (storeBuying true).
@@ -4113,8 +4106,7 @@ function makeStoreApi(
   flavor: FlavorKnowledge,
   options: OptionState,
   registry: ActionRegistry,
-): Pick<StartedGame, "buy" | "sell" | "sellFloor" | "price" | "willBuy" |
-  "negotiateBuy" | "negotiateSell" | "negotiateSellFloor" | "negotiates" | "cancelNegotiation"> {
+): Pick<StartedGame, "buy" | "sell" | "sellFloor" | "price" | "willBuy"> {
   const storeCtx = (): StoreMaintContext => ({
     rng: state.rng,
     deps: {
@@ -4197,8 +4189,8 @@ function makeStoreApi(
      * stale. Unused by storeBuy, which learns flavour only. */
     learnRunes: { env: state.runeEnv, runes: buildRuneList(state.runeEnv) },
   });
-  const storeApi = {
-    buy: (store: Store, obj: GameObject, amt: number, negotiatedPrice?: number): BuyResult => {
+  const storeApi: Pick<StartedGame, "buy" | "sell" | "sellFloor" | "price" | "willBuy"> = {
+    buy: (store, obj, amt): BuyResult => {
       /* do_cmd_retrieve (store.c:1783): Home Take is free - no price, no
        * ORIGIN_STORE, no shuffle/maint RNG. Reuse the existing homeRetrieve. */
       if (store.feat === FEAT.HOME) {
@@ -4221,11 +4213,11 @@ function makeStoreApi(
           ? { ok: true, price: 0, bought: r.obj }
           : { ok: true, price: 0 };
       }
-      const result = storeBuy(storeCtx(), store, obj, amt, state.actor.player, state.gear, txnKnow(obj), negotiatedPrice);
+      const result = storeBuy(storeCtx(), store, obj, amt, state.actor.player, state.gear, txnKnow(obj));
       if (result.ok) refreshQuiver();
       return result;
     },
-    sell: (store: Store, handle: number, amt: number, negotiatedPrice?: number): SellResult => {
+    sell: (store, handle, amt): SellResult => {
       /* do_cmd_stash (store.c:2009): Home Drop is free, pack-style stacking,
        * no value gate / note-fuel-timeout rewrite. Reuse homeStash/homeCarry. */
       if (store.feat === FEAT.HOME) {
@@ -4265,7 +4257,7 @@ function makeStoreApi(
              * buy list is consulted; nothing can be known about a flag on it. */
             flagKnown: (): boolean => false,
           };
-      const result = storeSell(storeCtx(), store, handle, amt, state.actor.player, state.gear, know, negotiatedPrice);
+      const result = storeSell(storeCtx(), store, handle, amt, state.actor.player, state.gear, know);
       /* do_cmd_sell: selling an artifact reveals it (history_find_artifact,
        * store.c:1924); if the store then discards it, it is lost (:1988).
        *
@@ -4288,7 +4280,7 @@ function makeStoreApi(
       if (result.ok) refreshQuiver();
       return result;
     },
-    sellFloor: (store: Store, obj: GameObject, amt: number, negotiatedPrice?: number): SellResult => {
+    sellFloor: (store, obj, amt): SellResult => {
       /* Home Drop from the floor pile: room check, detach, home_carry. */
       if (store.feat === FEAT.HOME) {
         const n = Math.min(amt, obj.number);
@@ -4318,7 +4310,6 @@ function makeStoreApi(
           const { usable, noneLeft } = floorObjectForUse(state, obj, n);
           return { obj: usable, noneLeft };
         },
-        negotiatedPrice,
       );
       /* do_cmd_sell artifact reveal / loss, exactly as the gear-handle path. */
       if (result.ok && result.sold?.artifact) {
@@ -4328,7 +4319,7 @@ function makeStoreApi(
       if (result.ok) refreshQuiver();
       return result;
     },
-    price: (store: Store, obj: GameObject, storeBuying: boolean, qty: number): number =>
+    price: (store, obj, storeBuying, qty): number =>
       priceItem(
         reg.objects,
         store,
@@ -4341,7 +4332,7 @@ function makeStoreApi(
       ),
     /* runesKnown matches storeSell's know (txnKnow never sets it, so the
      * transaction treats it as false); keep the filter aligned with the sale. */
-    willBuy: (store: Store, obj: GameObject): boolean =>
+    willBuy: (store, obj): boolean =>
       storeWillBuy(
         reg.objects,
         store,
@@ -4357,28 +4348,8 @@ function makeStoreApi(
    * trade"): wire the agent-facing store commands through the SAME buy/sell
    * closures the interactive shop screen calls, so a keystroke and an
    * agent's command reach identical pack/gold/knowledge effects. */
-  const { negotiate, negotiates, cancelNegotiation } = makeStoreNegotiation(state,
-    (store, obj, selling, quantity) => storeApi.price(store, objectCopyAmt(obj, quantity), selling, quantity),
-    noSelling);
-  const negotiateBuy: StartedGame["negotiateBuy"] = (store, obj, amt) =>
-    negotiate(store, obj, "buy", amt, () => store.stock.includes(obj),
-      (quantity, price) => storeApi.buy(store, obj, quantity, price));
-  const negotiateSell: StartedGame["negotiateSell"] = (store, handle, amt) => {
-    const obj = state.gear.store.get(handle);
-    return obj ? negotiate(store, obj, "sell", amt, () => state.gear.store.get(handle) === obj,
-      (quantity, price) => storeApi.sell(store, handle, quantity, price)) : null;
-  };
-  const negotiateSellFloor: StartedGame["negotiateSellFloor"] = (store, obj, amt) =>
-    negotiate(store, obj, "sell", amt, () => squareHoldsObject(state, state.actor.grid, obj),
-      (quantity, price) => storeApi.sellFloor(store, obj, quantity, price));
-  const api = {
-    ...storeApi, negotiateBuy, negotiateSell, negotiateSellFloor, negotiates, cancelNegotiation,
-    buy: (store: Store, obj: GameObject, amt: number) => storeApi.buy(store, obj, amt),
-    sell: (store: Store, handle: number, amt: number) => storeApi.sell(store, handle, amt),
-    sellFloor: (store: Store, obj: GameObject, amt: number) => storeApi.sellFloor(store, obj, amt),
-  };
-  installStoreCommands(registry, api);
-  return api;
+  installStoreCommands(registry, { buy: storeApi.buy, sell: storeApi.sell });
+  return storeApi;
 }
 
 /**

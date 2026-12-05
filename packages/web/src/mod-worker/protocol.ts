@@ -19,8 +19,6 @@
  * host has given up on, or from an epoch it has left, is dropped and counted.
  */
 
-import type { Api2StoreQuote, Api2StoreSettlement } from "@rpgm-tools/neo-angband-mod-sdk";
-
 /** Version 2 replaced the preview ABI's protocol (1.x) with the API 2 proxy. */
 export const MOD_WORKER_PROTOCOL_VERSION = "2.0.0";
 
@@ -169,7 +167,6 @@ export interface WorkerDefinitionSummary {
   readonly misplaced: readonly string[];
   /** The policy tables, or null when it declares none. Checked by the host. */
   readonly policies: WorkerJson;
-  readonly storeNegotiation?: boolean;
   readonly migrateBag: boolean;
   /** `prefs.version`, or null when the mod declares no preference migration. */
   readonly prefsVersion: number | null;
@@ -189,8 +186,6 @@ export type WorkerQuestion =
   | { readonly kind: "install.migrate"; readonly value: WorkerJson; readonly fromVersion: number }
   | { readonly kind: "controller"; readonly input: WorkerJson }
   | { readonly kind: "controller.key"; readonly press: WorkerJson }
-  | { readonly kind: "store.quote"; readonly quote: Api2StoreQuote }
-  | { readonly kind: "store.settled"; readonly result: Api2StoreSettlement }
   | { readonly kind: "ping" };
 
 interface Addressed {

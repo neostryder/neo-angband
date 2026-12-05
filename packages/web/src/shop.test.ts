@@ -202,40 +202,6 @@ describe("store selection description", () => {
     await done;
   });
 
-  it("opens the negotiation for a ware above the player's fixed-price budget", async () => {
-    const host = recordingStoreTerm();
-    const item = selectionStock("a ration of food", 1);
-    item.number = 2;
-    const shop = store([item]);
-    const game = selectionGame();
-    game.state.actor.player.au = 1;
-    game.price = () => 25;
-    game.negotiates = () => true;
-    game.negotiateBuy = vi.fn(async () => ({ ok: true, price: 1, bought: item }));
-    game.buy = vi.fn();
-    const done = runStore(host, game, shop, () => {}, {} as never, deps);
-    await tick();
-    dispatchStoreKey("Enter");
-    await tick();
-    dispatchStoreKey("o");
-    await tick();
-    expect(game.negotiateBuy).toHaveBeenCalledExactlyOnceWith(shop, item, 1);
-    expect(game.buy).not.toHaveBeenCalled();
-    expect(host.rowZero()).toContain("You bought a ration of food for 1 gold.");
-
-    game.negotiateBuy = () => new Promise((resolve) => {
-      game.cancelNegotiation = () => resolve({ ok: false, failure: "negotiation-cancelled" });
-    });
-    dispatchStoreKey("Enter");
-    await tick();
-    dispatchStoreKey("o");
-    await tick();
-    dispatchStoreKey("Escape");
-    await tick();
-    dispatchStoreKey("Escape");
-    await done;
-  });
-
   it("keeps a transaction or error message on row 0 until the next input clears it", async () => {
     const host = recordingStoreTerm();
     const item = selectionStock("the complete selected description", 1);

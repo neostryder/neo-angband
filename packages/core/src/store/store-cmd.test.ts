@@ -1,16 +1,13 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
-import type { Api2StoreNegotiationHandler, Api2StoreQuote } from "@rpgm-tools/neo-angband-mod-sdk";
+import { describe, expect, it } from "vitest";
 import { FEAT, TV } from "../generated/index.js";
 import type { PlayerCommand } from "../game/context.js";
-import { gearAdd, objectCopyAmt } from "../game/gear.js";
 import { runGameLoop } from "../game/loop.js";
 import type { GamePack } from "../session/game.js";
-import { saveGame, startGame } from "../session/game.js";
+import { startGame } from "../session/game.js";
 import type { Store } from "./store.js";
 import {
   enterStoreGuard,
-  installStoreCommands,
   storeBuyGuard,
   storeRetrieveGuard,
   storeSellGuard,
@@ -274,161 +271,5 @@ describe("shop-buy / shop-sell / shop-exit reach a real handler (docs/PLANNED.md
 
     expect(state.actor.player.au).toBe(goldBefore);
     expect(messages).toContain("You cannot purchase items when not in a store.");
-  });
-
-  it("commits the active quote after a quantity change and a counter", async () => {
-    const { game, state, general, messages } = townOnGeneralStore(4300);
-    const index = general.stock.findIndex((obj) => obj.tval === TV.FOOD);
-    const obj = general.stock[index]!;
-    const gold = state.actor.player.au;
-    const food = foodCount(state);
-    const quotes: Api2StoreQuote[] = [];
-    const policy: Api2StoreNegotiationHandler = {
-      quote: (quote) => {
-        quotes.push(quote);
-        if (quote.round === 0) return { kind: "quantity", quantity: 2 };
-        if (quote.round === 1) return { kind: "counter", price: 1 };
-        return { kind: "accept" };
-      },
-      settled: vi.fn(),
-    };
-    state.storeBehaviour!.registerNegotiation(() => policy);
-
-    runCommand(game, { code: "shop-buy", args: { index, quantity: 1 } });
-    await vi.waitFor(() => expect(messages.some((m) => m.endsWith("for 1 gold."))).toBe(true));
-    expect(quotes).toHaveLength(3);
-    expect(quotes[0]).toMatchObject({
-      itemKey: "food--ration-of-food", direction: "buy", quantity: 1,
-      maxQuantity: obj.number, basePrice: game.price(general, obj, false, 1),
-      gold, store: { feat: general.feat }, owner: { purse: general.owner.maxCost },
-    });
-    expect(quotes[1]).toMatchObject({ quantity: 2, transactionId: quotes[0]!.transactionId });
-    expect(quotes[1]!.key).not.toBe(quotes[0]!.key);
-    expect(quotes[2]).toMatchObject({ quantity: 2, price: 1, key: quotes[1]!.key });
-    expect(policy.settled).toHaveBeenCalledExactlyOnceWith({ kind: "committed", quote: quotes[2] });
-    expect(state.actor.player.au).toBe(gold - 1);
-    expect(foodCount(state)).toBe(food + 2);
-
-    await game.negotiateBuy(general, obj, 2);
-    expect(quotes[3]!.key).toBe(quotes[2]!.key);
-    expect(quotes[3]!.transactionId).not.toBe(quotes[2]!.transactionId);
-  });
-
-  it("cancels malformed, out-of-range, or withdrawn decisions without changing the save", async () => {
-    const { game, state, general } = townOnGeneralStore(4300);
-    const obj = general.stock.find((item) => item.tval === TV.FOOD)!;
-    const before = JSON.stringify(saveGame(game));
-    const decisions = [
-      null, [], { kind: "offer", price: 1 }, { kind: "accept", price: 1 },
-      { kind: "accept", extra: undefined }, { kind: "counter", price: "1" },
-      { kind: "counter", price: -1 }, { kind: "counter", price: Number.NaN },
-      { kind: "counter", price: Number.MAX_SAFE_INTEGER + 1 },
-      { kind: "quantity", quantity: 0 }, { kind: "quantity", quantity: 1.5 },
-      { kind: "quantity", quantity: obj.number + 1 }, { kind: "cancel" },
-    ];
-    for (const decision of decisions) {
-      const settled = vi.fn();
-      const policy = { quote: () => decision, settled };
-      state.storeBehaviour!.registerNegotiation(() => policy);
-      expect(await game.negotiateBuy(general, obj, 1)).toEqual({
-        ok: false, failure: decision && "kind" in decision && decision.kind === "cancel"
-          ? "negotiation-cancelled" : "negotiation-invalid",
-      });
-      expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: "cancelled", transactionId: expect.any(Number) });
-    }
-    expect(JSON.stringify(saveGame(game))).toBe(before);
-  });
-
-  it("rechecks live funds before accepting and limits the store's offer to the purse", async () => {
-    const { game, state, general } = townOnGeneralStore(4300, { birth_no_selling: false });
-    const obj = general.stock.find((item) => item.tval === TV.FOOD)!;
-    const count = foodCount(state);
-    const policy: Api2StoreNegotiationHandler = {
-      quote: (quote) => {
-        expect(quote.gold).toBeGreaterThan(0);
-        state.actor.player.au = 0;
-        return { kind: "accept" };
-      },
-      settled: vi.fn(),
-    };
-    state.storeBehaviour!.registerNegotiation(() => policy);
-    expect(await game.negotiateBuy(general, obj, 1)).toEqual({ ok: false, failure: "cannot-afford" });
-    expect(foodCount(state)).toBe(count);
-
-    const handle = state.gear.pack.find((h) => state.gear.store.get(h)?.tval === TV.FOOD)!;
-    const purse = general.owner.maxCost;
-    policy.quote = (quote) => {
-      expect(quote).toMatchObject({ direction: "sell", maxPrice: purse });
-      return { kind: "counter", price: purse + 1 };
-    };
-    expect(await game.negotiateSell(general, handle, 1)).toEqual({ ok: false, failure: "negotiation-invalid" });
-    expect(state.actor.player.au).toBe(0);
-    expect(foodCount(state)).toBe(count);
-
-    policy.quote = (quote) => quote.round === 0 ? { kind: "counter", price: purse } : { kind: "accept" };
-    expect(await game.negotiateSell(general, handle, 1)).toMatchObject({ ok: true, price: purse });
-    expect(state.actor.player.au).toBe(purse);
-    expect(foodCount(state)).toBe(count - 1);
-  });
-
-  it("rejects stale stock and prevents a late response from completing a closed trade", async () => {
-    const { game, state, general } = townOnGeneralStore(4300);
-    const obj = general.stock.find((item) => item.tval === TV.FOOD)!;
-    const gold = state.actor.player.au;
-    let resolve!: (decision: { kind: "accept" }) => void;
-    const promise = new Promise<{ kind: "accept" }>((accept) => { resolve = accept; });
-    const policy: Api2StoreNegotiationHandler = { quote: () => promise, settled: vi.fn() };
-    state.storeBehaviour!.registerNegotiation(() => policy);
-    const closed = game.negotiateBuy(general, obj, 1);
-    expect(await game.negotiateBuy(general, obj, 1)).toMatchObject({ failure: "negotiation-cancelled" });
-    runCommand(game, { code: "shop-exit" });
-    expect(await closed).toMatchObject({ failure: "negotiation-cancelled" });
-
-    const pending = game.negotiateBuy(general, obj, 1);
-    general.stock.splice(general.stock.indexOf(obj), 1);
-    resolve({ kind: "accept" });
-    expect(await pending).toMatchObject({ failure: "negotiation-cancelled" });
-    expect(state.actor.player.au).toBe(gold);
-    expect(policy.settled).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps fixed-price saves and random draws byte for byte without a policy", () => {
-    const first = townOnGeneralStore(4300);
-    const second = townOnGeneralStore(4300);
-    const index = first.general.stock.findIndex((item) => item.tval === TV.FOOD);
-    installStoreCommands(first.game.registry, { buy: first.game.buy, sell: first.game.sell });
-    expect(first.game.negotiateBuy(first.general, first.general.stock[index]!, 1)).toBeNull();
-    for (const { game } of [first, second]) runCommand(game, { code: "shop-buy", args: { index, quantity: 1 } });
-    const handle = first.state.gear.pack.find((h) => first.state.gear.store.get(h)?.tval === TV.FOOD)!;
-    for (const { game } of [first, second]) runCommand(game, { code: "shop-sell", args: { handle, quantity: 1 } });
-    expect(first.messages).toEqual(second.messages);
-    expect(JSON.stringify(saveGame(second.game))).toBe(JSON.stringify(saveGame(first.game)));
-    expect(second.state.rng.randint0(10_000)).toBe(first.state.rng.randint0(10_000));
-  });
-
-  it("uses a known identity instead of exposing an unaware kind on a sale", async () => {
-    const { game, state } = townOnGeneralStore(4300, { birth_no_selling: false });
-    const store = state.stores!.find((shop) => shop.feat === FEAT.STORE_ALCHEMY)!;
-    state.chunk.setFeat(state.actor.grid, store.feat);
-    const stock = store.stock.find((obj) => obj.tval === TV.POTION && !game.flavor.isAware(obj.kind))!;
-    expect(stock).toBeDefined();
-    const obj = objectCopyAmt(stock, 1);
-    const handle = gearAdd(state.gear, obj);
-    const quote = vi.fn((offer: Api2StoreQuote) => {
-      expect(offer.direction).toBe("sell");
-      return { kind: "cancel" };
-    });
-    const policy = { quote };
-    state.storeBehaviour!.registerNegotiation(() => policy);
-
-    await game.negotiateSell(store, handle, 1);
-    await game.negotiateSell(store, handle, 1);
-    const first: Api2StoreQuote = quote.mock.calls[0]![0];
-    const second: Api2StoreQuote = quote.mock.calls[1]![0];
-    expect(first.itemKey).toBeNull();
-    expect(first.itemName).not.toContain(obj.kind.name);
-    expect(first.key).toBe(second.key);
-    expect(JSON.stringify(first)).not.toContain(obj.kind.name);
-    expect(first.transactionId).not.toBe(second.transactionId);
   });
 });

@@ -445,15 +445,6 @@ export class StoreBehaviourRegistry {
   private readonly buy = new Map<number | typeof ANY_STORE, WillBuyHandler>();
   private discount: DiscountRollHandler | null = null;
   private allocationFilter: StoreAllocationFilter | null = null;
-  private negotiation: NonNullable<import("@rpgm-tools/neo-angband-mod-sdk").Api2PolicyRegistrations["negotiateStore"]> | null = null;
-
-  registerNegotiation(handler: NonNullable<import("@rpgm-tools/neo-angband-mod-sdk").Api2PolicyRegistrations["negotiateStore"]>): void {
-    this.negotiation = handler;
-  }
-
-  negotiationHandler(): typeof this.negotiation {
-    return this.negotiation;
-  }
 
   registerAllocationFilter(handler: StoreAllocationFilter): void {
     this.allocationFilter = handler;

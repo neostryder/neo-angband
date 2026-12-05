@@ -160,7 +160,7 @@ export interface TxnKnowledge {
 /* ------------------------------------------------------------------ */
 
 /** Why a purchase could not complete. */
-export type BuyFailure = "not-in-stock" | "no-room" | "cannot-afford" | "negotiation-cancelled" | "negotiation-invalid";
+export type BuyFailure = "not-in-stock" | "no-room" | "cannot-afford";
 
 /**
  * purchase_analyze's verbal-reaction bucket (store.c L491-508): how the paid
@@ -244,7 +244,6 @@ export function storeBuy(
   player: Player,
   gear: Gear,
   know: TxnKnowledge,
-  negotiatedPrice?: number,
 ): BuyResult {
   const { rng, deps } = ctx;
   const { reg, constants } = deps;
@@ -260,7 +259,7 @@ export function storeBuy(
   }
 
   /* Extract the price for the entire stack. */
-  const price = negotiatedPrice ?? priceItem(
+  const price = priceItem(
     reg,
     store,
     store.owner,
@@ -361,7 +360,7 @@ export function storeBuy(
 /* ------------------------------------------------------------------ */
 
 /** Why a sale could not complete. */
-export type SellFailure = "no-item" | "stuck" | "refused" | "no-room" | "negotiation-cancelled" | "negotiation-invalid";
+export type SellFailure = "no-item" | "stuck" | "refused" | "no-room";
 
 /** The outcome of storeSell. */
 export interface SellResult {
@@ -419,7 +418,6 @@ export function storeSell(
   player: Player,
   gear: Gear,
   know: TxnKnowledge,
-  negotiatedPrice?: number,
 ): SellResult {
   const obj = gear.store.get(handle);
   if (!obj) return { ok: false, failure: "no-item" };
@@ -431,7 +429,7 @@ export function storeSell(
 
   /* gear_object_for_use handles the pack / equipment / quiver split-or-excise. */
   return sellObject(ctx, store, obj, amt, player, know, (n) =>
-    gearObjectForUse(gear, player, handle, n), negotiatedPrice,
+    gearObjectForUse(gear, player, handle, n),
   );
 }
 
@@ -451,9 +449,8 @@ export function storeSellFloor(
   player: Player,
   know: TxnKnowledge,
   detach: (n: number) => { obj: GameObject; noneLeft: boolean },
-  negotiatedPrice?: number,
 ): SellResult {
-  return sellObject(ctx, store, obj, amt, player, know, detach, negotiatedPrice);
+  return sellObject(ctx, store, obj, amt, player, know, detach);
 }
 
 /**
@@ -472,7 +469,6 @@ function sellObject(
   player: Player,
   know: TxnKnowledge,
   detach: (n: number) => { obj: GameObject; noneLeft: boolean },
-  negotiatedPrice?: number,
 ): SellResult {
   const { rng, deps } = ctx;
   const { reg, constants } = deps;
@@ -499,7 +495,7 @@ function sellObject(
   const dummy = objectCopyAmt(obj, amt);
   if (!storeCheckNum(store, dummy)) return { ok: false, failure: "no-room" };
 
-  const price = negotiatedPrice ?? priceItem(reg, store, store.owner, dummy, true, amt, know.aware, know.noSelling);
+  const price = priceItem(reg, store, store.owner, dummy, true, amt, know.aware, know.noSelling);
 
   /* purchase_analyze's "apparent" value (do_cmd_sell L1940, object_value on the
    * dummy): the guess, taken with the PRE-sale knowledge (know.aware) before the

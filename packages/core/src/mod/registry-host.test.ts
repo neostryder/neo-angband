@@ -259,8 +259,6 @@ describe("createModRegistryHost - capability gating", () => {
     expect(() => host.stores.massProduceTvals()).toThrow(/registry:store/);
     expect(() => host.stores.setAllocationFilter(() => false)).toThrow(/registry:store/);
     expect(() => host.stores.allocationFilterHandler()).toThrow(/registry:store/);
-    expect(() => host.stores.setNegotiation(() => null)).toThrow(/registry:store/);
-    expect(() => host.stores.negotiationHandler()).toThrow(/registry:store/);
     expect(() => host.menus.handlerFor("core:game-menu")).toThrow(/registry:menu/);
     expect(() => host.tiles.register(() => undefined)).toThrow(/registry:tiles/);
   });

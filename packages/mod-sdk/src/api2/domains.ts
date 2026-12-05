@@ -101,7 +101,7 @@ export interface Api2ModSummary {
 export interface Api2Meta {
   /** This mod's id. */
   readonly id: string;
-  /** The mod API version the host implements, such as "2.8.0". */
+  /** The mod API version the host implements, such as "2.7.0". */
   readonly api: string;
   /** The game's version, for diagnostics only. Gate on `api`, never on this. */
   readonly engine: string;
@@ -400,7 +400,7 @@ export interface Api2KeyEvent {
 /** The host-drawn panel vocabulary: text, buttons, rows and columns. */
 export type Api2PanelNode =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "button"; readonly label: string; readonly action: string; readonly disabled?: boolean; readonly key?: string }
+  | { readonly type: "button"; readonly label: string; readonly action: string; readonly disabled?: boolean }
   | { readonly type: "input"; readonly label: string; readonly action: string; readonly value?: string; readonly placeholder?: string; readonly disabled?: boolean }
   | { readonly type: "checkbox"; readonly label: string; readonly action: string; readonly checked: boolean; readonly disabled?: boolean }
   | { readonly type: "download"; readonly label: string; readonly name: string; readonly text: string; readonly disabled?: boolean }
@@ -761,8 +761,6 @@ export interface Api2EngineTiles {
 export interface Api2ModDefinition {
   /** The mod API range this code was written for, such as ">=2.0.0 <3.0.0". */
   readonly api: string;
-  /** Opt in to negotiating shop trades. Needs registry:store in either runtime. */
-  storeNegotiation?(context: Api2HookContext): import("./store-negotiation.js").Api2StoreNegotiation | undefined;
   /** Input decisions require controller consent and submit gameplay intents under the current input token. */
   controller?(mod: ModApi2, input: Api2InputState): void | Promise<void>;
   /** Birth consent is independent of current keyboard ownership. Core still confirms takeover. */
