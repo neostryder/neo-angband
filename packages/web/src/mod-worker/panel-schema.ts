@@ -30,7 +30,8 @@ function node(value: unknown, depth: number = 0): value is ModWorkerPanelNode {
   if (depth > 16 || !record(value) || typeof value["type"] !== "string") return false;
   if (value["type"] === "text") return only(value, ["type", "text"]) && text(value["text"]);
   if (value["disabled"] !== undefined && typeof value["disabled"] !== "boolean") return false;
-  if (value["type"] === "button") return only(value, ["type", "label", "action", "disabled"]) && text(value["label"]) && panelId(value["action"]);
+  if (value["type"] === "button") return only(value, ["type", "label", "action", "disabled", "key"]) && text(value["label"]) && panelId(value["action"]) &&
+    (value["key"] === undefined || (typeof value["key"] === "string" && /^(?:Enter|[a-z])$/u.test(value["key"])));
   if (value["type"] === "input") return only(value, ["type", "label", "action", "value", "placeholder", "disabled"]) && text(value["label"]) && panelId(value["action"]) &&
     (value["value"] === undefined || text(value["value"])) && (value["placeholder"] === undefined || text(value["placeholder"]));
   if (value["type"] === "checkbox") return only(value, ["type", "label", "action", "checked", "disabled"]) && text(value["label"]) && panelId(value["action"]) && typeof value["checked"] === "boolean";

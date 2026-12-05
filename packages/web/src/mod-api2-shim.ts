@@ -26,6 +26,8 @@ import {
   type Api2ModDefinition,
   type Api2Policies,
   type Api2PolicyRegistrations,
+  type Api2StoreNegotiationHandler,
+  type ModApi2,
   type Api2IgnorePolicyEntry,
   type Api2DisplayOptionsPolicy,
   type Api2PurgeInputPolicy,
@@ -55,7 +57,7 @@ export function checkApi2Definition(candidate: unknown): string | null {
   if (typeof d.api !== "string") return `an API 2 mod declares its "api" range as a string, such as ">=2.0.0 <3.0.0"`;
   const verdict = apiRangeVerdict(d.api);
   if (!verdict.ok) return `"api": "${d.api}" ${verdict.why}`;
-  for (const member of ["hooks", "policies", "start", "stop", "migrateBag", "controller", "armed", "birth", "onKey", "engineTiles"] as const) {
+  for (const member of ["hooks", "policies", "storeNegotiation", "start", "stop", "migrateBag", "controller", "armed", "birth", "onKey", "engineTiles"] as const) {
     if (d[member] !== undefined && typeof d[member] !== "function") return `${member} is not a function`;
   }
   if (d.onDeath !== undefined && d.onDeath !== "reincarnate" && d.onDeath !== "end") {
@@ -82,7 +84,7 @@ export function checkApi2Definition(candidate: unknown): string | null {
     !row || typeof row.id !== "string" || typeof row.label !== "string" || typeof row.run !== "function"))) {
     return "titleActions must declare an id, label and handler";
   }
-  if (d.hooks === undefined && d.policies === undefined && d.start === undefined && d.controller === undefined &&
+  if (d.hooks === undefined && d.policies === undefined && d.storeNegotiation === undefined && d.start === undefined && d.controller === undefined &&
     !d.presentation?.menu && !d.presentation?.screen && !d.presentation?.hud && !d.presentation?.birth && !d.presentation?.frontend && !d.birth && !d.actions?.length && !d.titleActions?.length) {
     return "an API 2 mod declares hooks, policies, start, controller or a combination";
   }
@@ -231,6 +233,8 @@ export interface Api2PolicyTargets {
   readonly stores: {
     registerAllocationFilter?(handler: StoreAllocationFilter): void;
     allocationFilterHandler?(): StoreAllocationFilter | null;
+    registerNegotiation?(handler: NonNullable<Api2PolicyRegistrations["negotiateStore"]>): void;
+    negotiationHandler?(): NonNullable<Api2PolicyRegistrations["negotiateStore"]> | null;
     registerDiscountRoll(handler: DiscountRollHandler): void;
     discountRollHandler?(): DiscountRollHandler | null;
   } | null;
@@ -468,6 +472,11 @@ export function installApi2PolicyRegistrations(
     const prior = targets.stores.discountRollHandler?.();
     targets.stores.registerDiscountRoll((ctx) => (active() ? roll({ cost: ctx.cost, oneIn: (n) => ctx.rng.oneIn(n) }) : prior?.(ctx) ?? 0));
   }
+  const negotiate = registrations.negotiateStore;
+  if (negotiate && targets.stores?.registerNegotiation) {
+    const prior = targets.stores.negotiationHandler?.();
+    targets.stores.registerNegotiation(() => (active() ? negotiate() : null) ?? prior?.() ?? null);
+  }
   if (registrations.valueFloor && targets.valueAdjust) {
     for (const tval of registrations.valueFloor.tvals) {
       const prior = targets.valueAdjust.handlerFor(tval);
@@ -569,6 +578,7 @@ export function api2Plugin(definition: Api2ModDefinition, options: () => Api2Plu
   let active: Api2HookName[] = [];
   const hosts = new Set<ReturnType<typeof createApi2Host>>();
   let stopped = false;
+  let negotiationMod: ModApi2 | null = null;
   let releasePrefErrors: () => void = () => undefined;
   let releaseRandartSize: () => void = () => undefined;
   let generation = 0;
@@ -602,7 +612,7 @@ export function api2Plugin(definition: Api2ModDefinition, options: () => Api2Plu
       ? (ctx: ModPluginContext) => birth.call(definition.birth ? definition : definition.presentation, hostFor(ctx))
       : undefined,
   });
-  if (definition.hooks || definition.policies || definition.engineHooks || definition.engineTiles) {
+  if (definition.hooks || definition.policies || definition.engineHooks || definition.engineTiles || definition.storeNegotiation) {
     const hooksOf = definition.hooks?.bind(definition);
     const policiesOf = definition.policies?.bind(definition);
     const engineHooksOf = definition.engineHooks?.bind(definition);
@@ -632,6 +642,24 @@ export function api2Plugin(definition: Api2ModDefinition, options: () => Api2Plu
         const cached = pluginPolicies.get(plugin as ModPlugin);
         pluginPolicies.set(plugin as ModPlugin, { ...context, registrations: { ...(cached?.registrations ?? {}), ...nativeTileSeams } });
       }
+      if (definition.storeNegotiation && options().grants.has("registry:store")) {
+        const policy = definition.storeNegotiation(context);
+        if (policy) {
+          if (typeof policy.quote !== "function" || (policy.settled !== undefined && typeof policy.settled !== "function")) {
+            throw new Error("its store negotiation policy must provide a quote function and an optional settled function");
+          }
+          const handler: Api2StoreNegotiationHandler = {
+            quote: (quote) => negotiationMod ? policy.quote(negotiationMod, quote) : { kind: "cancel" },
+            settled: (result) => negotiationMod ? policy.settled?.(negotiationMod, result) : undefined,
+          };
+          const cached = pluginPolicies.get(plugin);
+          pluginPolicies.set(plugin, { ...context, registrations: {
+            ...cached?.registrations,
+            negotiateStore: () => negotiationMod && !stopped && generation === installedGeneration &&
+              options().grants.has("registry:store") ? handler : null,
+          } });
+        }
+      }
       const merged = fromTables === undefined ? declared : { ...fromTables };
       if (fromTables && merged) {
         for (const [name, fn] of Object.entries(declared ?? {})) {
@@ -649,11 +677,12 @@ export function api2Plugin(definition: Api2ModDefinition, options: () => Api2Plu
       return Object.keys(all).length > 0 || merged ? all : undefined;
     };
   }
-  if (definition.start || definition.actions?.length || definition.titleActions?.length) {
+  if (definition.start || definition.actions?.length || definition.titleActions?.length || definition.storeNegotiation) {
     const start = definition.start?.bind(definition);
     plugin.register = (host, ctx) => {
       stopped = false;
       const mod = build(ctx, { registry: host });
+      if (definition.storeNegotiation) negotiationMod = mod;
 
       for (const row of definition.titleActions ?? []) {
         if (!mod.ui.title || (options().tier === "first-party" && (!mod.meta.granted("profiles:manage") || !mod.meta.granted("saves:manage")))) {

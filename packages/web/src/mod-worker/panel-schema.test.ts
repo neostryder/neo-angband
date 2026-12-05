@@ -169,6 +169,35 @@ describe("API-2 declarative panel schema", () => {
     }
   });
 
+  it("uses modal trade shortcuts and lets text fields receive offer digits", () => {
+    const renderer = createModWorkerPanelRenderer();
+    const shadow = vi.spyOn(HTMLElement.prototype, "attachShadow");
+    const action = vi.fn();
+    const key = (value: string) => dispatchUiInput({ key: { key: value, modifiers: { ctrl: false, shift: false, alt: false, meta: false }, repeat: false } });
+    try {
+      renderer.apply("trade", "mount", { id: "offer", modal: true, root: { type: "column", children: [
+        { type: "input", label: "Your offer", action: "amount" },
+        { type: "button", label: "Accept", action: "accept", key: "Enter" },
+        { type: "button", label: "Remembered price", action: "repeat", key: "r" },
+      ] } }, undefined, action);
+      key("Enter");
+      key("r");
+      const root = shadow.mock.results[0]!.value as ShadowRoot;
+      const input = root.querySelector("input")!;
+      input.focus();
+      key("r");
+      key("2");
+      expect(root.activeElement).toBe(input);
+      expect(action.mock.calls).toEqual([["offer", "accept"], ["offer", "repeat"]]);
+      key("Enter");
+      expect(action).toHaveBeenCalledTimes(3);
+      expect(panelDescription({ id: "offer", root: { type: "button", label: "Leave", action: "leave", key: "Escape" } })).toBeNull();
+    } finally {
+      renderer.teardown("trade");
+      shadow.mockRestore();
+    }
+  });
+
   it("accepts downloads as text and rejects paths and malformed control values", () => {
     expect(panelDescription({ id: "export", modal: true, root: { type: "download", label: "Export", name: "settings.json", text: "{}" } })).not.toBeNull();
     expect(panelDescription({ id: "export", root: { type: "download", label: "Export", name: "../settings.json", text: "{}" } })).toBeNull();

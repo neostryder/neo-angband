@@ -97,6 +97,16 @@ export function createModWorkerPanelRenderer(doc: Document = document): ModWorke
       const controls = [...root.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),a[href]")];
       const focusedElement = host?.root.activeElement ?? doc.activeElement;
       const focused = compartmentRuntime ? compartmentRuntime.membraneTarget(focusedElement) : focusedElement;
+      const editing = focused instanceof HTMLElement && focused.matches("input[type=text]");
+      const shortcut = host && (!editing || event.key === "Enter")
+        ? controls.find((control) => control.dataset.key === event.key) : undefined;
+      if (shortcut) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat && !event.isComposing) shortcut.click();
+        return;
+      }
+      if (editing && ["ArrowLeft", "ArrowRight", "2", "4", "6", "8"].includes(event.key)) return;
       if (["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "2", "4", "6", "8"].includes(event.key)) {
         if (!controls.length) return;
         event.preventDefault();
@@ -177,6 +187,7 @@ function renderNode(doc: Document, panelId: string, node: ModWorkerPanelNode, em
   if (node.type === "button") {
     const button = doc.createElement("button");
     button.type = "button";
+    if (node.key !== undefined) button.dataset.key = node.key;
     button.textContent = node.label;
     button.disabled = node.disabled ?? false;
     button.style.cssText = "font:inherit;padding:6px 10px;background:#24242e;color:#d8d8dc;border:1px solid #56566a;border-radius:4px;cursor:pointer"; // palette-exempt: host-owned DOM panel button

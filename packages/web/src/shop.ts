@@ -908,6 +908,21 @@ export async function runStore(
     }
   };
 
+  const awaitNegotiation = async <Result>(pending: Promise<Result>): Promise<Result> => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.repeat || event.isComposing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      game.cancelNegotiation();
+    };
+    inputEvents.addEventListener("keydown", onKey, true);
+    try {
+      return await pending;
+    } finally {
+      inputEvents.removeEventListener("keydown", onKey, true);
+    }
+  };
+
   /**
    * store_purchase (ui-store.c L595): work out the amount (single item, or the
    * max the player can afford and carry), prompt "Buy how many?" when it is more
@@ -917,13 +932,14 @@ export async function runStore(
     const obj = displayStock[i];
     if (!obj) return;
     const player = game.state.actor.player;
+    const canNegotiate = game.negotiates?.(store, "buy") ?? false;
     let amt = 1;
     if (single) {
-      if (!isHome && player.au < game.price(store, obj, false, 1)) {
+      if (!isHome && !canNegotiate && player.au < game.price(store, obj, false, 1)) {
         storeSay(t("shop.notEnoughGold", "You do not have enough gold for this item."));
         return;
       }
-    } else if (isHome) {
+    } else if (isHome || canNegotiate) {
       amt = obj.number;
     } else {
       const priceOne = game.price(store, obj, false, 1);
@@ -963,7 +979,7 @@ export async function runStore(
         term,
         t("shop.quantity.prompt", "{verb} how many{have}? (max {amt}) ", { verb, have, amt }),
         amt,
-        isHome ? undefined : { unitPrice: game.price(store, obj, false, 1), gold: player.au,
+        isHome || canNegotiate ? undefined : { unitPrice: game.price(store, obj, false, 1), gold: player.au,
           total: (quantity) => quantity > 0
             ? game.price(store, objectCopyAmt(obj, quantity), false, quantity) : 0 },
       );
@@ -971,7 +987,8 @@ export async function runStore(
       amt = q;
     }
     // Confirm the purchase (real stores only; the Home just retrieves).
-    if (!isHome) {
+    const negotiating = game.negotiates?.(store, "buy") ?? false;
+    if (!isHome && !negotiating) {
       const copy = objectCopyAmt(obj, amt);
       const oName = describeObject(game.state, copy, ODESC.PREFIX | ODESC.FULL | ODESC.STORE);
       const price = game.price(store, copy, false, amt);
@@ -995,8 +1012,11 @@ export async function runStore(
       storeSay(entry);
       return;
     }
-    const result = game.buy(store, obj, amt);
+    const pending = negotiating ? game.negotiateBuy(store, obj, amt) : null;
+    if (negotiating && !pending) return;
+    const result = pending ? await awaitNegotiation(pending) : game.buy(store, obj, amt);
     if (!result.ok) {
+      if (result.failure === "negotiation-cancelled") return;
       // do_cmd_buy / do_cmd_retrieve's own refusals (store.c:1671, :1690,
       // :1707 and :1801, :1815). These were paraphrased here - "That item is no
       // longer in stock." etc - which is a divergence under exact parity, and
@@ -1081,7 +1101,8 @@ export async function runStore(
           ? game.price(store, objectCopyAmt(obj, quantity), true, quantity) : 0 });
     if (amt <= 0) return;
     const name = objectName(game.state, obj);
-    if (!isHome) {
+    const negotiating = game.negotiates?.(store, "sell") ?? false;
+    if (!isHome && !negotiating) {
       const copy = objectCopyAmt(obj, amt);
       const oName = describeObject(game.state, copy, ODESC.PREFIX | ODESC.FULL);
       const price = game.price(store, copy, true, amt);
@@ -1113,11 +1134,16 @@ export async function runStore(
       storeSay(entrySell);
       return;
     }
-    const result =
-      picked.kind === "handle"
+    if (negotiating) paint();
+    const pending = !negotiating ? null : picked.kind === "handle"
+      ? game.negotiateSell(store, picked.handle, amt)
+      : game.negotiateSellFloor(store, picked.obj, amt);
+    if (negotiating && !pending) return;
+    const result = pending ? await awaitNegotiation(pending) : picked.kind === "handle"
         ? game.sell(store, picked.handle, amt)
         : game.sellFloor(store, picked.obj, amt);
     if (!result.ok) {
+      if (result.failure === "negotiation-cancelled") return;
       // do_cmd_sell / do_cmd_stash's own refusals (store.c:1890, :1903, :1913
       // and :2049). "no-item" has no upstream counterpart: cmd_get_arg_item
       // fails there and returns silently, so the port keeps its own line for a
