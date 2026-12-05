@@ -334,6 +334,7 @@ export interface Api2PolicyRegistrations {
   /** Installed as the stores' discount roll. */
   discountRoll?: Api2DiscountRoll;
   storeAllocationExclude?: Api2StoreAllocationExcludePolicy;
+  negotiateStore?: () => import("./store-negotiation.js").Api2StoreNegotiationHandler | null;
   valueFloor?: Api2ValueFloorPolicy;
   /** Installed as the game's projection radius seam. */
   projectionRadiusClamp?: true;

@@ -116,6 +116,9 @@ export function storeAtGrid(state: GameState): Store | null {
 export interface StoreCommandDeps {
   buy: (store: Store, obj: GameObject, amt: number) => BuyResult;
   sell: (store: Store, handle: number, amt: number) => SellResult;
+  negotiateBuy?: (store: Store, obj: GameObject, amt: number) => Promise<BuyResult> | null;
+  negotiateSell?: (store: Store, handle: number, amt: number) => Promise<SellResult> | null;
+  cancelNegotiation?: () => void;
 }
 
 const BUY_FAILURE_SHOP: Record<string, string> = {
@@ -181,24 +184,29 @@ export function installStoreCommands(
     const rawQty = typeof args["quantity"] === "number" ? args["quantity"] : 1;
     const amt = Math.min(Math.max(1, rawQty), obj.number);
 
-    const result = deps.buy(store, obj, amt);
-    if (!result.ok) {
-      const table = isHome ? BUY_FAILURE_HOME : BUY_FAILURE_SHOP;
-      state.msg?.(table[result.failure ?? ""] ?? "The purchase failed.");
-      return 0;
-    }
-    const bought = result.bought
-      ? describeObject(state, result.bought, ODESC.PREFIX | ODESC.FULL)
-      : "the item";
-    /* comment_accept (do_cmd_buy L1717) prints before the sale line, exactly
-     * as the interactive shop screen orders it. */
-    if (result.acceptComment) state.msg?.(result.acceptComment);
-    if (isHome) state.msg?.(`You have ${bought}.`);
-    else state.msg?.(`You bought ${bought} for ${result.price} gold.`);
-    if (result.emptied === "retired") state.msg?.("The shopkeeper retires.");
-    else if (result.emptied === "restocked") {
-      state.msg?.("The shopkeeper brings out some new stock.");
-    }
+    const finish = (result: BuyResult): void => {
+      if (!result.ok) {
+        if (result.failure === "negotiation-cancelled") return;
+        const table = isHome ? BUY_FAILURE_HOME : BUY_FAILURE_SHOP;
+        state.msg?.(table[result.failure ?? ""] ?? "The purchase failed.");
+        return;
+      }
+      const bought = result.bought
+        ? describeObject(state, result.bought, ODESC.PREFIX | ODESC.FULL)
+        : "the item";
+      /* comment_accept (do_cmd_buy L1717) prints before the sale line, exactly
+       * as the interactive shop screen orders it. */
+      if (result.acceptComment) state.msg?.(result.acceptComment);
+      if (isHome) state.msg?.(`You have ${bought}.`);
+      else state.msg?.(`You bought ${bought} for ${result.price} gold.`);
+      if (result.emptied === "retired") state.msg?.("The shopkeeper retires.");
+      else if (result.emptied === "restocked") {
+        state.msg?.("The shopkeeper brings out some new stock.");
+      }
+    };
+    const pending = deps.negotiateBuy?.(store, obj, amt);
+    if (pending) void pending.then(finish);
+    else finish(deps.buy(store, obj, amt));
     return 0;
   });
 
@@ -227,33 +235,39 @@ export function installStoreCommands(
     const rawQty = typeof args["quantity"] === "number" ? args["quantity"] : obj.number;
     const amt = Math.min(Math.max(1, rawQty), obj.number);
 
-    const result = deps.sell(store, handle, amt);
-    if (!result.ok) {
-      const why: Record<string, string> = {
-        "no-item": "You do not have that item.",
-        stuck: "Hmmm, it seems to be stuck.",
-        refused: "I do not wish to purchase this item.",
-        "no-room": isHome
-          ? "Your home is full."
-          : "I have not the room in my store to keep it.",
-      };
-      state.msg?.(why[result.failure ?? ""] ?? "The sale failed.");
-      return 0;
-    }
-    const sold = result.sold
-      ? describeObject(state, result.sold, ODESC.PREFIX | ODESC.FULL)
-      : "the item";
-    if (isHome) state.msg?.(`You have stashed ${sold}.`);
-    else if (result.price) state.msg?.(`You sold ${sold} for ${result.price} gold.`);
-    else state.msg?.(`You had ${sold}.`);
-    /* purchase_analyze's reaction comment (do_cmd_sell L1972), same ordering
-     * as the interactive shop screen. */
-    if (result.reactionComment) state.msg?.(result.reactionComment);
+    const finish = (result: SellResult): void => {
+      if (!result.ok) {
+        if (result.failure === "negotiation-cancelled") return;
+        const why: Record<string, string> = {
+          "no-item": "You do not have that item.",
+          stuck: "Hmmm, it seems to be stuck.",
+          refused: "I do not wish to purchase this item.",
+          "no-room": isHome
+            ? "Your home is full."
+            : "I have not the room in my store to keep it.",
+        };
+        state.msg?.(why[result.failure ?? ""] ?? "The sale failed.");
+        return;
+      }
+      const sold = result.sold
+        ? describeObject(state, result.sold, ODESC.PREFIX | ODESC.FULL)
+        : "the item";
+      if (isHome) state.msg?.(`You have stashed ${sold}.`);
+      else if (result.price) state.msg?.(`You sold ${sold} for ${result.price} gold.`);
+      else state.msg?.(`You had ${sold}.`);
+      /* purchase_analyze's reaction comment (do_cmd_sell L1972), same ordering
+       * as the interactive shop screen. */
+      if (result.reactionComment) state.msg?.(result.reactionComment);
+    };
+    const pending = deps.negotiateSell?.(store, handle, amt);
+    if (pending) void pending.then(finish);
+    else finish(deps.sell(store, handle, amt));
     return 0;
   });
 
-  /* leave_store (ui-store.c): a UI-only close with no upstream game-state
-   * effect. Registered so the code has a real handler rather than falling
-   * through to the base registry's no-op stub silently. */
-  registry.register("shop-exit", () => 0);
+  /* leave_store (ui-store.c) spends no game energy even when a quote is open. */
+  registry.register("shop-exit", () => {
+    deps.cancelNegotiation?.();
+    return 0;
+  });
 }
