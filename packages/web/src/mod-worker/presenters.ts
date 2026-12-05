@@ -30,7 +30,7 @@ function lastOwner(family: "menu" | "screen" | "management" | "birth"): Owner | 
 
 export function workerMenuOwner(): InstalledMenu | null { return lastOwner("menu")?.menu ?? null; }
 export function workerScreenOwner(): InstalledScreen | null { return lastOwner("screen")?.screen ?? null; }
-export function openWorkerManagementScreen(): Promise<boolean> | undefined { return lastOwner("management")?.management?.(); }
+export function workerManagementOwner(): Owner["management"] { return lastOwner("management")?.management; }
 export function workerBirthOwner(): Owner["birth"] { return lastOwner("birth")?.birth; }
 
 /** The host retains the display, input handlers, and action implementations. */

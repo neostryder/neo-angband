@@ -49,6 +49,7 @@ import {
   type Api2ControllerKeyAnswer,
   type Api2Policies,
   type Api2PolicyRegistrations,
+  type Api2StoreNegotiationHandler,
   type Api2Result,
   type JsonValue,
   type ModApi2,
@@ -261,11 +262,12 @@ export function startModWorker(worker: ModWorkerLike, deps: ModWorkerHostDeps): 
     return new Promise<WorkerJson>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (!asks.delete(askId)) return;
-        /* The neutral answer is the caller's: this rejection. Every answer still
-         * outstanding from this epoch is superseded with it. */
-        supersede();
+        /* Store requests expire with their trade. Other requests invalidate older work. */
         const error = new WorkerTimeoutError(`the mod did not answer ${site} within ${String(deadline)} ms`);
-        failWorkerFrontendView(deps.id, error);
+        if (question.kind !== "store.quote" && question.kind !== "store.settled") {
+          supersede();
+          failWorkerFrontendView(deps.id, error);
+        }
         reject(error);
       }, deadline);
       asks.set(askId, { epoch: askedIn, sent: now(), site, timeout, resolve, reject });
@@ -399,6 +401,13 @@ export function startModWorker(worker: ModWorkerLike, deps: ModWorkerHostDeps): 
       if (why) problem(`its policies are not valid, so none is installed: ${why}`);
       else ({ hooks, registrations } = api2PolicyEffects(s.policies as unknown as Api2Policies,
         (capability) => capabilities.has(capability)));
+    }
+    if (s.storeNegotiation === true && capabilities.has("registry:store")) {
+      const handler: Api2StoreNegotiationHandler = {
+        quote: (quote) => ask({ kind: "store.quote", quote }, "its store quote", 300_000),
+        settled: async (result) => { await ask({ kind: "store.settled", result }, "its store settlement"); },
+      };
+      registrations.negotiateStore = () => state === "running" && !health.isOff(deps.id) ? handler : null;
     }
     policyHooks = (Object.keys(hooks) as Api2HookName[]).filter((h) => API2_HOOK_NAMES.includes(h));
     const notify = s.notify.filter((h) => NOTIFY_HOOKS.includes(h));
@@ -933,6 +942,7 @@ function isWorkerMessage(value: unknown): value is ModWorkerToHost {
       return typeof s === "object" && s !== null && typeof s["api"] === "string" &&
         stringList(s["notify"]) && stringList(s["misplaced"]) && s["policies"] !== undefined &&
         typeof s["migrateBag"] === "boolean" && typeof s["start"] === "boolean" && typeof s["stop"] === "boolean" &&
+        (s["storeNegotiation"] === undefined || typeof s["storeNegotiation"] === "boolean") &&
         (s["prefsVersion"] === null || typeof s["prefsVersion"] === "number");
     }
     case "call":

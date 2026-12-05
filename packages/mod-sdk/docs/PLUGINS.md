@@ -988,7 +988,7 @@ The same is true of `UiInput` in `packages/web/src/input-door.ts`. It is the sin
 | `registry:room` | room and level builders, referenced from a dungeon profile |
 | `registry:profile` | whole-cave builders and dungeon profiles: a new *kind* of level, and which kind you get at a depth |
 | `registry:blow` | what a monster's attacks do to you, and new kinds of attack: `define()` takes one description and the engine derives both of the handlers it needs |
-| `registry:store` | what a shop will buy, and how many of a thing it stocks |
+| `registry:store` | what shops buy and stock, and how you agree on a price |
 | `registry:command` | what a player command *does*, and what it is CALLED: `commands.register(code, action)` for the behaviour, `commands.setVerb(code, verb)` for the verb the `!`-inscription confirm reads. Skip the verb and a player who has inscribed `!z` on a Potion of Death is asked "Really **do that with** your Potion of Death?" instead of your command's own name; `commands.verbFor(code)` returns what is installed, so a later mod can wrap an earlier one's |
 | `registry:monster` | a hook at the top of every monster's turn; return true to take the turn over |
 | `registry:projection` | what a projection does to terrain, floor items and the player: `projections.feat` / `.obj` / `.player`, one projection `code` at a time. This is the behaviour half of adding your own element: the `projection.json` record makes it exist, these three make it *do* something |
@@ -1065,7 +1065,7 @@ In the table, "any code mod" means first-party, reviewed, sideloaded and Worker 
 | `registry:room` | Override dungeon / level generation | The mod does not start, because it installs this change as it loads. | yes | in-process |
 | `registry:profile` | Add new kinds of dungeon level, and change which kind you get at a depth | The mod does not start, because it installs this change as it loads. | yes | in-process |
 | `registry:blow` | Change what monster attacks do to you, and add new kinds of attack | The mod does not start, because it installs this change as it loads. | yes | in-process |
-| `registry:store` | Change what shops buy from you and what they keep in stock | The mod does not start, because it installs this change as it loads. | yes | in-process |
+| `registry:store` | Change what shops buy from you, what they keep in stock, and how you agree on a price | The game skips this mod's store rules. A native plugin that requires this grant cannot register them. | yes | API 2 Worker and in-process, native registry in-process |
 | `registry:command` | Change what player commands do (and add commands) | The mod does not start, because it installs this change as it loads. | yes | in-process |
 | `registry:monster` | Override monster AI (take over monster turns) | The mod does not start, because it installs this change as it loads. | yes | in-process |
 | `registry:projection` | Change what spells, breaths and other elements do to the dungeon, to items on the floor, and to you | The mod does not start, because it installs this change as it loads. | yes | in-process |

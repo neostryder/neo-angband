@@ -634,6 +634,8 @@ export interface StoreFacade {
   setDiscountRoll(handler: DiscountRollHandler): void;
   /** The discount roll currently installed, or null. */
   discountRollHandler(): DiscountRollHandler | null;
+  setNegotiation: StoreBehaviourRegistry["registerNegotiation"];
+  negotiationHandler: StoreBehaviourRegistry["negotiationHandler"];
 }
 
 /**
@@ -1504,6 +1506,14 @@ export function createModRegistryHost(
       discountRollHandler(): DiscountRollHandler | null {
         requireCap(capabilities, "store");
         return requireTarget(targets.stores, "store").discountRollHandler();
+      },
+      setNegotiation(handler): void {
+        requireCap(capabilities, "store");
+        requireTarget(targets.stores, "store").registerNegotiation(handler);
+      },
+      negotiationHandler() {
+        requireCap(capabilities, "store");
+        return requireTarget(targets.stores, "store").negotiationHandler();
       },
     },
     commands: {

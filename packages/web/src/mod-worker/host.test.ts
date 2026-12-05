@@ -16,6 +16,7 @@ import {
   NOSCORE,
   OPTION_ENTRIES,
   composeModHooks,
+  createModRegistryHost,
   gearGet,
   OF,
   loc,
@@ -53,8 +54,8 @@ import {
   type ModNetResponse,
   type StartedGame,
 } from "@rpgm-tools/neo-angband-core";
-import { API2_POLICY_KINDS, CapabilitySet, MOD_PERMISSION_TEXT, type Api2ModDefinition, type Api2Policies, type Api2PolicyRegistrations, type ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
-import { api2Plugin, api2RandartSetSize, installApi2PolicyRegistrations, removeApi2PrefErrors, setApi2PolicyLoadOrder } from "../mod-api2-shim";
+import { API2_POLICY_KINDS, CapabilitySet, MOD_PERMISSION_TEXT, type Api2ModDefinition, type Api2Policies, type Api2PolicyRegistrations, type Api2StoreQuote, type ModApi2 } from "@rpgm-tools/neo-angband-mod-sdk";
+import { api2Plugin, api2PluginRegistrations, api2RandartSetSize, installApi2PolicyRegistrations, removeApi2PrefErrors, setApi2PolicyLoadOrder } from "../mod-api2-shim";
 import { createApi2Host } from "../mod-api2-host";
 import { modPluginContext } from "../mod-context";
 import { setModSettingSource } from "../mod-settings-values";
@@ -1559,7 +1560,6 @@ describe("a Worker mod's hooks", () => {
     const grants = CapabilitySet.fromManifest({ id: "stock", name: "Stock", version: "1.0.0", shape: "plugin", capabilities: granted });
     const plugin = api2Plugin(definition, () => ({ grants }));
     plugin.hooks!(modPluginContext("stock", {}, undefined, {}, { capabilities: grants }));
-    const { api2PluginRegistrations } = await import("../mod-api2-shim");
     for (const declaration of [registrations, api2PluginRegistrations(plugin, "stock", {}) ?? {}]) {
       let active = true;
       const stores = new StoreBehaviourRegistry();
@@ -1573,6 +1573,82 @@ describe("a Worker mod's hooks", () => {
       expect(allowed(TV.STAFF, "Attunement")).toBe(true);
     }
   });
+});
+
+it.each([true, false])("negotiates through both runtimes with store consent %s", async (consent) => {
+  const received: Api2StoreQuote[] = [];
+  const settled = vi.fn();
+  let malformed = false;
+  const definition: Api2ModDefinition = {
+    api: ">=2.8.0 <3.0.0",
+    storeNegotiation: () => ({
+      quote: async (_mod, quote) => {
+        expect(Object.isFrozen(quote)).toBe(true);
+        expect(Object.isFrozen(quote.owner)).toBe(true);
+        if (malformed) return { kind: "accept", extra: undefined };
+        received.push(quote);
+        return quote.round === 0 ? { kind: "counter", price: 1 } : { kind: "accept" };
+      },
+      settled,
+    }),
+  };
+  let workerRegistrations: Api2PolicyRegistrations = {};
+  const granted = consent ? ["registry:store"] : [];
+  const { session } = wire(definition, {
+    grants: granted,
+    onHooks: (_hooks, _notify, found) => { workerRegistrations = found; },
+  });
+  const ready = await session.ready;
+  expect(ready.summary.storeNegotiation === true).toBe(consent);
+  session.start();
+  const grants = CapabilitySet.fromManifest({ id: "trade", name: "Trade", version: "1.0.0", shape: "plugin", capabilities: granted });
+  const plugin = api2Plugin(definition, () => ({ grants }));
+  const townPack = loadGamePack();
+
+  for (const runtime of ["worker", "in-process"]) {
+    const game = startGame(townPack, { seed: SEED, depth: 0 });
+    const { state } = game;
+    const store = state.stores!.find((shop) => shop.feat === FEAT.STORE_GENERAL)!;
+    const obj = store.stock.find((item) => item.tval === TV.FOOD)!;
+    state.chunk.setFeat(state.actor.grid, store.feat);
+    const stores = state.storeBehaviour!;
+    const gold = state.actor.player.au;
+    let registrations = workerRegistrations;
+    if (runtime === "in-process") {
+      const ctx = modPluginContext("trade", {}, state, {}, { capabilities: grants });
+      plugin.hooks!(ctx);
+      plugin.register!(createModRegistryHost({ stores }, grants), ctx);
+      registrations = api2PluginRegistrations(plugin, "trade", {}) ?? {};
+    }
+    installApi2PolicyRegistrations(registrations, { stores, tiles: null }, () => true);
+    expect(Boolean(stores.negotiationHandler()?.()), runtime).toBe(consent);
+    const result = game.negotiateBuy(store, obj, 1);
+    if (consent) {
+      expect(await result).toMatchObject({ ok: true, price: 1 });
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(runtime === "worker" ? 1 : 3));
+      expect(state.actor.player.au).toBe(gold - 1);
+      malformed = true;
+      expect(await game.negotiateBuy(store, obj, 1)).toMatchObject({ failure: "negotiation-invalid" });
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(runtime === "worker" ? 2 : 4));
+      expect(state.actor.player.au).toBe(gold - 1);
+      malformed = false;
+    } else {
+      expect(result).toBeNull();
+      expect(state.actor.player.au).toBe(gold);
+    }
+    if (runtime === "worker") session.teardown();
+    else plugin.uninstall?.();
+    expect(game.negotiateBuy(store, obj, 1)).toBeNull();
+  }
+  if (consent) {
+    expect(received).toHaveLength(4);
+    expect(received.slice(0, 2)).toEqual(received.slice(2));
+    expect(settled.mock.calls[0]![1]).toEqual(settled.mock.calls[2]![1]);
+    expect(settled.mock.calls[1]![1]).toEqual(settled.mock.calls[3]![1]);
+  } else {
+    expect(received).toEqual([]);
+    expect(settled).not.toHaveBeenCalled();
+  }
 });
 
 it("applies the LIGHT_CURSE selector in both runtimes without exposing item truth", async () => {

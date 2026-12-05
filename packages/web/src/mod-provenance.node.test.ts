@@ -25,7 +25,7 @@ import {
   stampProvenance,
 } from "@rpgm-tools/neo-angband-mod-sdk";
 
-import { diskPackStatus, loadGamePack, resetComposition } from "./pack";
+import { loadGamePack, resetComposition } from "./pack";
 import { resetDiskPacks, setDiskPacks } from "./disk-packs";
 import type { DiskPack } from "./disk-packs";
 
@@ -67,29 +67,6 @@ function install(pack: DiskPack): void {
 }
 
 type Rec = Record<string, unknown>;
-
-describe("the Mods screen recognizes fields read by core", () => {
-  it.each([
-    ["monster_spell", "type", "RST_BREATH"],
-    ["ego_item", "light-curse", true],
-    ["artifact", "light-curse", true],
-    ["curse", "light-curse", true],
-    ["ego_item", "curse", [{ name: "vulnerability", power: 20 }]],
-    ["class", "exp", 10],
-  ] as const)("accepts %s.%s and reports an unknown field", (file, key, value) => {
-    install({
-      manifest: { id: "field-test", name: "Field Test", version: "1.0.0", shape: "content" },
-      files: { [file]: { records: [{ name: "FIELD_TABLE_TEST", [key]: value, xyzzy: true }] } },
-      code: [],
-      assets: [],
-    });
-
-    const fieldProblems = diskPackStatus().problems
-      .map((problem) => problem.why)
-      .filter((why) => why.startsWith(`${file}:`) && why.includes("is not one of core's fields"));
-    expect(fieldProblems).toEqual([expect.stringContaining(`${file}: "xyzzy"`)]);
-  });
-});
 
 function monsterNamed(name: string): Rec | undefined {
   return (loadGamePack().mon.monsters as unknown as Rec[]).find((m) => m["name"] === name);

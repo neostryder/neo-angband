@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { panelDescription, panelPatch } from "./panel-schema";
 import { createModWorkerPanelRenderer, createModWorkerTextRenderer } from "./panels";
-import { resetModPanels, setModHostDialogOpen, suspendModPanels } from "../panel-runtime";
-import { dispatchUiInput } from "../input-door";
+import { installPanelKeyboardOwner, resetModPanels, setModHostDialogOpen, suspendModPanels } from "../panel-runtime";
+import { dispatchUiInput, setDomKeyboardOwner } from "../input-door";
 import { CapabilitySet } from "@rpgm-tools/neo-angband-mod-sdk";
 import { api2Plugin } from "../mod-api2-shim";
 import { createApi2Host, disposeApi2Host, serveSimpleWorkerCall } from "../mod-api2-host";
@@ -165,6 +165,38 @@ describe("API-2 declarative panel schema", () => {
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     } finally {
       renderer.teardown("modal");
+      shadow.mockRestore();
+    }
+  });
+
+  it("uses modal trade shortcuts and lets text fields receive offer digits", () => {
+    const renderer = createModWorkerPanelRenderer();
+    const shadow = vi.spyOn(HTMLElement.prototype, "attachShadow");
+    const action = vi.fn();
+    const key = (target: EventTarget, value: string): boolean =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, composed: true, cancelable: true }));
+    installPanelKeyboardOwner();
+    try {
+      renderer.apply("trade", "mount", { id: "offer", modal: true, root: { type: "column", children: [
+        { type: "input", label: "Your offer", action: "amount" },
+        { type: "button", label: "Accept", action: "accept", key: "Enter" },
+        { type: "button", label: "Remembered price", action: "repeat", key: "r" },
+      ] } }, undefined, action);
+      const root = shadow.mock.results[0]!.value as ShadowRoot;
+      key(root.host, "Enter");
+      key(root.host, "r");
+      const input = root.querySelector("input")!;
+      input.focus();
+      expect(key(input, "r")).toBe(true);
+      expect(key(input, "2")).toBe(true);
+      expect(root.activeElement).toBe(input);
+      expect(action.mock.calls).toEqual([["offer", "accept"], ["offer", "repeat"]]);
+      key(input, "Enter");
+      expect(action).toHaveBeenCalledTimes(3);
+      expect(panelDescription({ id: "offer", root: { type: "button", label: "Leave", action: "leave", key: "Escape" } })).toBeNull();
+    } finally {
+      renderer.teardown("trade");
+      setDomKeyboardOwner(undefined);
       shadow.mockRestore();
     }
   });

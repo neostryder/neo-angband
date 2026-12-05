@@ -2,7 +2,7 @@
 
 API 2 is the set of calls a mod's code gets from the game: what it can read, what it can do, and what it hears. Every call returns plain data, a permission the player turned down comes back as a result you can check, and reads show the game as the player knows it. The types are in `@rpgm-tools/neo-angband-mod-sdk`, and the in-process host is in the web package (`packages/web/src/mod-api2-host.ts`).
 
-The mod API has its own version number, which is not the game's. This game implements API 2.7.0, and a mod's `api` range is checked against that number alone, so a new game version can ship with the same API.
+The mod API has its own version number, which is not the game's. This game implements API 2.8.0, and a mod's `api` range is checked against that number alone, so a new game version can ship with the same API.
 
 Status: the types, the version check, the in-process host, the Worker broker and the folder loader are built. The loader runs an in-process API 2 mod wrapped as a plugin (`api2Plugin` in `packages/web/src/mod-api2-shim.ts`), runs a Worker mod through the broker (see In a Worker), and runs API 1 plugins unchanged.
 
@@ -35,7 +35,7 @@ export default defineApi2Mod({
 
 ## Versions
 
-`api` is a semver range over the API's own version, `MOD_API2_VERSION` (now `2.7.0`). The game's version is for diagnostics only. The minor number rises when the API gains a call. The major number rises when an existing call changes or goes away, so `>=2.0.0 <3.0.0` (`MOD_API2_DEFAULT_RANGE`) is the range to declare.
+`api` is a semver range over the API's own version, `MOD_API2_VERSION` (now `2.8.0`). The game's version is for diagnostics only. The minor number rises when the API gains a call. The major number rises when an existing call changes or goes away, so `>=2.0.0 <3.0.0` (`MOD_API2_DEFAULT_RANGE`) is the range to declare.
 
 A loader calls `apiRangeVerdict(range)` before importing any mod code. It returns `{ ok: true }`, or `ok: false` with a `code` and a `why` sentence naming both versions. The code is `malformed` when the range is missing or does not parse. It is `too-new` when every version the range names has a higher major number than this game's API, so the mod needs a newer game, and `too-old` when every one has a lower major number, so the mod needs an update. Any other miss is `outside`, such as `>=2.5.0 <3.0.0` on a game with API 2.3.0.
 
@@ -302,6 +302,27 @@ A mod returns `randartSetSize: { multiplier: 2 }` from `policies(context)` and r
 
 The last active declaration in the selected load order wins. The character sheet and its dump name that mod and its multiplier. The setting applies at the next new random-artifact character and is saved with the seed, so changing or removing the mod does not change a saved set. With no declaration, generation and allocation keep their standard behavior.
 
+## Store negotiation
+
+API 2.8.0 adds `storeNegotiation(context)` to the mod definition. It takes the same flags and settings as `policies(context)` and returns `{ quote, settled? }` or `undefined`. It needs `registry:store` in both runtimes. The latest active declaration handles purchases and paid sales. Home transfers and sales under the no-selling birth option use the usual flows.
+
+`quote(mod, quote)` receives the direction from the player's perspective, the store and owner, the owner purse per item, the item name and content key from the player's known view, the chosen quantity, the stack size, the player's gold, and the base and current whole-stack prices. `itemKey` is null while a carried or floor item's kind is unknown. The opaque `key` encodes the store, known kind or session object identity, and quantity. `transactionId` identifies the current negotiation, and `round` starts at zero. Use both to track an active quote. Use the store and `itemKey` to remember a successful unit price across quantities, and compare a remembered offer with the current quote's bounds before applying it.
+
+The callback can return a decision or a promise for one. Core handles each decision as follows.
+
+| Decision | Effect |
+| --- | --- |
+| `{ kind: "accept" }` | Commits the current whole-stack price and quantity if the live trade is valid. |
+| `{ kind: "counter", price }` | Quotes `price` back to the policy in the next round. |
+| `{ kind: "quantity", quantity }` | Quotes the new quantity at its base price and updates the key. |
+| `{ kind: "cancel" }` | Closes the negotiation without transferring gold or items. |
+
+The host accepts whole numbers within the quote's bounds. Prices start at 1, or are fixed at 0 for a zero-price sale. `maxPrice` includes the owner's sale cap and the player's remaining room for gold on sales. A purchase offer can exceed the player's gold during bargaining. The final purchase must be affordable. Core checks the active store, owner, item, stock, base quote, pack or shop capacity, and funds at commitment. A malformed response or an out-of-range offer ends the negotiation. Only one negotiation can be open at a time. It closes after five minutes or 128 responses.
+
+`settled(mod, result)`, when supplied, receives `{ kind: "committed", quote }` only after the transfer succeeds, or `{ kind: "cancelled", transactionId }` when the active policy's negotiation ends without a transfer. The mod can save a remembered price on commitment using its own storage. The host saves no negotiation state or remembered prices.
+
+A mod can use a modal `ui.mount` panel to display the current offer and collect the player's response. A button's optional `key` is `"Enter"` or a lowercase ASCII letter. The top modal panel handles these keys, and letter shortcuts yield while the player types into a text field. The panel can map Enter to acceptance, a letter to a remembered offer, and dismissal to cancellation. Panels need `ui:panel.mount` in addition to `registry:store`. Escape also cancels an open quote when no panel has the keyboard.
+
 ## Storage
 
 `store.prefs.get()` and `set(value)` hold one JSON value per mod, and `set(null)` removes it. A mod that changes the shape of what it stores declares `prefs: { version, migrate(value, fromVersion) }`, with `version` a whole number from 1. The host stores the version beside the value, calls `migrate` once on the first read after an upgrade, and writes the result back. A value stored before the mod declared a version counts as version 0.
@@ -487,7 +508,7 @@ With `profiles:manage`, a Worker can call `manage.mods.snapshot()`, which return
 
 Snapshot, subscription, and refresh responses on the mod-facing side leave out stored consent, settings, payload digests, and pending confirmations. A mod cannot resolve a confirmation or change the third-party consent switch. Recording permissions always asks the host for a decision, even when the mod already holds every requested grant, and that request alone never turns a session grant into a stored decision.
 
-`manage.screens.take({ mods })` draws the mod manager instead of the game's own, under `screens:manage`. Each handler is a function that returns when the player closes the screen, and the game opens it from both the game menu and the title screen. If the handler throws or rejects, the game's own Mods screen opens instead. Name only the screens the mod draws; today the mod manager is the only one a mod can take, and a call that names another is refused. A second mod cannot take a screen that is already held, and the hold ends when the mod stops.
+`manage.screens.take({ mods })` draws the mod manager instead of the game's own, under `screens:manage`. The Game menu or title screen closes before the handler runs, so the handler can open a panel. Each handler is a function that returns when the player closes the screen. If the handler throws, rejects, or returns `false`, the game's own Mods screen opens instead. Name only the screens the mod draws. The mod manager is the only screen a mod can take, and the game refuses any other screen. A second mod cannot take a screen that is already held, and the hold ends when the mod stops.
 
 
 ## Worker spawning and shared data

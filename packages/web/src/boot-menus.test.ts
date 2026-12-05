@@ -136,7 +136,7 @@ describe("bootMenus is one loop that walks back up to the title", () => {
 
   it("opens Mods from the title and returns there when the manager returns", () => {
     expect(body).toMatch(
-      /if \(choice === "mods"\) \{\s*await openModal\(\(\) => openModManager\(\{ resume: false \}\)\);\s*continue;\s*\}/u,
+      /if \(choice === "mods"\) \{\s*if \(!\(await openTakenScreen\("mods"\)\)\) \{\s*await openModal\(\(\) => openModManager\(\{ resume: false \}\)\);\s*\}\s*continue;\s*\}/u,
     );
     expect(body.indexOf('choice === "mods"')).toBeLessThan(body.indexOf('choice === "new"'));
   });

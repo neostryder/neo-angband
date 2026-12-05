@@ -122,6 +122,7 @@ export type {
   Api2ValueFloorPolicy,
 } from "./policies.js";
 export { defineApi2Mod } from "./domains.js";
+export type { Api2StoreDecision, Api2StoreNegotiation, Api2StoreNegotiationHandler, Api2StoreQuote, Api2StoreSettlement } from "./store-negotiation.js";
 export type {
   Api2BrowseEntry, Api2Consent, Api2CreateCharacter, Api2GameCommand, Api2InstallPlan,
   Api2KeymapEntry, Api2Keyset, Api2KeyValueStore, Api2ManagedKeys, Api2ManagedMods,
