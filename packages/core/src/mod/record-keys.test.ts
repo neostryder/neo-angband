@@ -1,12 +1,7 @@
 /**
- * The known-key table is a MEASUREMENT of core's own data, so it is gated by
- * re-measuring.
- *
- * If the table drifts from the pack in EITHER direction the seam goes wrong in
- * a way nobody would notice by playing: a key that leaves the table starts
- * showing up in every mod's `ext` as if a mod had added it, and a key that
- * appears in the table without being in the pack quietly swallows a real
- * extension. Both are silent, so both are asserted.
+ * The Mods screen depends on this table to recognize shipped record keys and
+ * fields that only mod records supply. Exact equality catches both missing
+ * keys and unexpected additions.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -16,8 +11,15 @@ import { CORE_RECORD_KEYS, extensionData } from "./record-keys.js";
 
 const packDir = fileURLToPath(new URL("../../../content/pack", import.meta.url));
 
-/** file stem -> every top-level key its records use, re-derived from the pack. */
-function keysFromPack(): Record<string, string[]> {
+const additionalKeys: Readonly<Record<string, readonly string[]>> = {
+  artifact: ["light-curse"],
+  class: ["exp"],
+  curse: ["light-curse"],
+  ego_item: ["curse", "light-curse"],
+  monster_spell: ["type"],
+};
+
+function expectedKeys(): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const file of readdirSync(packDir).filter((f) => f.endsWith(".json")).sort()) {
     const stem = file.replace(/\.json$/, "");
@@ -26,7 +28,7 @@ function keysFromPack(): Record<string, string[]> {
       | { records: unknown[] };
     const records = Array.isArray(raw) ? raw : raw.records;
     if (!Array.isArray(records)) continue;
-    const keys = new Set<string>();
+    const keys = new Set(additionalKeys[stem]);
     for (const r of records) {
       if (r !== null && typeof r === "object" && !Array.isArray(r)) {
         for (const k of Object.keys(r)) keys.add(k);
@@ -38,10 +40,8 @@ function keysFromPack(): Record<string, string[]> {
 }
 
 describe("CORE_RECORD_KEYS", () => {
-  it("matches the shipped pack exactly, in both directions", () => {
-    /* Not "contains" - EQUALS. A superset silently swallows a mod's extension;
-     * a subset hands every mod an `ext` full of core's own fields. */
-    expect(CORE_RECORD_KEYS).toEqual(keysFromPack());
+  it("matches the shipped pack and the additional loader and binder keys exactly", () => {
+    expect(CORE_RECORD_KEYS).toEqual(expectedKeys());
   });
 
   it("covers every record file the pack ships", () => {

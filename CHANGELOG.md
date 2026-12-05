@@ -50,7 +50,9 @@ still calls itself.
 
 ### Added
 - [Visible] [Modding-API] **Mod API 2.8.0 adds shop negotiation.** Mods with `registry:store` can accept, counter, change quantity, or cancel a trade using a player-known quote. Core checks each trade and reports when it completes so a mod can remember the agreed price.
-- [Internal] [Modding-API] **Mod repositories gain three build checks.** The checks report Core exports beyond the compatibility promise, engine floors that trail the newest published Core version, and player-facing item text that reveals unidentified properties.
+
+### Fixed
+- [Visible] [Modding-API] **The Mods screen recognizes six fields that Core reads from mod records.** The unknown-field check accepts `type` on monster spells, `light-curse` on ego items, artifacts, and curses, `curse` on ego items, and `exp` on classes.
 
 ## [1.23.0-beta.5] - 2026-11-17
 
