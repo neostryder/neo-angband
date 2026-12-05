@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { coreNameBudget, coreNameExitCode, scanCoreNames } from "./mod-core-names.mjs";
+import { coreNameBudget, coreNameExitCode, scanCoreNames, scanFolder } from "./mod-core-names.mjs";
 
 describe("scanCoreNames", () => {
   it("follows aliases, assignments, and nested destructuring", () => {
@@ -56,6 +57,56 @@ describe("scanCoreNames", () => {
       ({ core } = ctx);
       ({ TV, loc: locate } = core);
     `)).toEqual(["TV", "loc"]);
+  });
+});
+
+describe("scanFolder", () => {
+  function scanFixture(plugin, helper) {
+    const folder = mkdtempSync(join(import.meta.dirname, ".mod-core-names-"));
+    try {
+      writeFileSync(join(folder, "plugin.ts"), plugin);
+      writeFileSync(join(folder, "helper.ts"), helper);
+      return scanFolder(folder);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  it("tracks typed and untyped Core parameters across a relative import", () => {
+    expect(scanFixture(`
+      import { readTyped, readUntyped } from "./helper.js";
+      readTyped(ctx.core);
+      readUntyped(ctx.core);
+    `, `
+      export function readTyped(core: typeof import("@rpgm-tools/neo-angband-core")) {
+        const { loc, FEAT } = core;
+        return [loc, FEAT];
+      }
+      export const readUntyped = ({ DDGRID }) => DDGRID;
+    `)).toEqual(["DDGRID", "FEAT", "loc"]);
+  });
+
+  it("recognizes imported Core aliases in annotations without a tracked argument", () => {
+    expect(scanFixture(`
+      import type { Core } from "./helper";
+      export function read({ FEAT }: Core, holder: { injected: Core }) {
+        let core: Core = holder.injected;
+        return [FEAT, core.Rng, holder["injected"].loc];
+      }
+    `, `
+      type Namespace = typeof import("@rpgm-tools/neo-angband-core");
+      export type Core = Readonly<Omit<Pick<Namespace, "FEAT" | "Rng" | "loc">, never>> & {};
+    `)).toEqual(["FEAT", "Rng", "loc"]);
+  });
+
+  it("ignores an unrelated parameter named core", () => {
+    expect(scanFixture(`
+      import { read } from "./helper";
+      read({ unrelated: true });
+    `, `
+      type Core = { unrelated: boolean };
+      export const read = (core: Readonly<Core>) => core.unrelated;
+    `)).toEqual([]);
   });
 });
 

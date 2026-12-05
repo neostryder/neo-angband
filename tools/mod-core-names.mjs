@@ -6,6 +6,9 @@
  *
  * Unpromised exports are allowed by default. Missing exports always fail.
  * An aggregate scan also reports promised exports that none of its inputs reads.
+ * Folder scans follow direct calls and Core type annotations across scanned files.
+ * Single-file scans follow local aliases and direct calls. Both scan statically
+ * named reads, excluding dynamic keys, spreads, and reflection.
  */
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -18,6 +21,7 @@ const promisedFile = new URL("mod-core-guaranteed.json", here);
 const surfaceFile = new URL("mod-api-surface.json", here);
 const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx)$/iu;
 const nonRuntimeFile = /\.(?:d|test|spec)\.[cm]?[jt]sx?$/iu;
+const corePackage = "@rpgm-tools/neo-angband-core";
 
 function unwrap(node) {
   while (
@@ -46,22 +50,68 @@ function nextNamespace(namespace, key) {
   return undefined;
 }
 
-/** Find statically named reads of the injected Core namespace in one file. */
-export function scanCoreNames(source, filename = "plugin.ts") {
+function parseSource(source, filename) {
   filename = filename.replaceAll("\\", "/");
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
   if (file.parseDiagnostics.length > 0) {
     const problem = ts.flattenDiagnosticMessageText(file.parseDiagnostics[0].messageText, "\n");
     throw new Error(`${filename}: ${problem}`);
   }
+  return file;
+}
+
+/** Find statically named reads of the injected Core namespace in one file. */
+export function scanCoreNames(source, filename = "plugin.ts") {
+  return scanFiles([parseSource(source, filename)], false);
+}
+
+function scanFiles(files, folderScan) {
   const options = { allowJs: true, noLib: true, noResolve: true };
   const host = ts.createCompilerHost(options);
-  host.getSourceFile = (name) => name === filename ? file : undefined;
-  const checker = ts.createProgram([filename], options, host).getTypeChecker();
+  const fileByName = new Map(files.map((file) => [host.getCanonicalFileName(file.fileName), file]));
+  host.getSourceFile = (name) => fileByName.get(host.getCanonicalFileName(name));
+  if (folderScan) {
+    const resolutionHost = {
+      fileExists: (name) => host.getSourceFile(name) !== undefined,
+      readFile: () => undefined,
+    };
+    const resolutionOptions = { ...options, moduleResolution: ts.ModuleResolutionKind.Bundler };
+    const cache = ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, resolutionOptions);
+    host.resolveModuleNameLiterals = (literals, containingFile) => literals.map(({ text }) =>
+      ts.isExternalModuleNameRelative(text)
+        ? ts.resolveModuleName(text, containingFile, resolutionOptions, resolutionHost, cache)
+        : { resolvedModule: undefined });
+  }
+  const checker = ts.createProgram(files.map((file) => file.fileName), options, host).getTypeChecker();
   const aliases = new Map();
   const names = new Set();
   const bindings = [];
   const reads = [];
+
+  function resolveAlias(symbol) {
+    return folderScan && symbol && (symbol.flags & ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+  }
+
+  function isCoreType(type, seen = new Set()) {
+    if (!type) return false;
+    if (ts.isImportTypeNode(type)) {
+      return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument) &&
+        literalName(type.argument.literal) === corePackage;
+    }
+    if (ts.isParenthesizedTypeNode(type)) return isCoreType(type.type, seen);
+    if (ts.isIntersectionTypeNode(type)) return type.types.some((part) => isCoreType(part, seen));
+    if (!ts.isTypeReferenceNode(type)) return false;
+    const symbol = checker.getSymbolAtLocation(type.typeName);
+    // The standard utility declarations are absent because the program skips libraries.
+    if (!symbol?.declarations?.length && ts.isIdentifier(type.typeName) &&
+      ["Pick", "Omit", "Readonly"].includes(type.typeName.text)) {
+      return isCoreType(type.typeArguments?.[0], seen);
+    }
+    const declaration = resolveAlias(symbol)?.declarations?.find(ts.isTypeAliasDeclaration);
+    if (!declaration || seen.has(declaration)) return false;
+    seen.add(declaration);
+    return isCoreType(declaration.type, seen);
+  }
 
   function namespaceOf(expression) {
     const node = unwrap(expression);
@@ -70,8 +120,15 @@ export function scanCoreNames(source, filename = "plugin.ts") {
       return aliases.get(symbol) ?? (node.text === "ctx" || node.text === "mod" ? "context" : undefined);
     }
     if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-      const key = ts.isPropertyAccessExpression(node) ? node.name.text : literalName(node.argumentExpression);
-      return nextNamespace(namespaceOf(node.expression), key);
+      const dotted = ts.isPropertyAccessExpression(node);
+      const key = dotted ? node.name.text : literalName(node.argumentExpression);
+      const namespace = nextNamespace(namespaceOf(node.expression), key);
+      if (namespace || !folderScan || key === undefined) return namespace;
+      const symbol = checker.getSymbolAtLocation(dotted ? node.name : node.argumentExpression);
+      if (symbol?.declarations?.some((declaration) =>
+        (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)) && isCoreType(declaration.type))) {
+        return "core";
+      }
     }
     return undefined;
   }
@@ -109,13 +166,17 @@ export function scanCoreNames(source, filename = "plugin.ts") {
   }
 
   function visit(node) {
+    if (folderScan && (ts.isParameter(node) || ts.isVariableDeclaration(node)) && isCoreType(node.type)) {
+      bind(node.name, "core");
+    }
     if (ts.isVariableDeclaration(node) && node.initializer) {
       bindings.push([node.name, node.initializer]);
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       (ts.isIdentifier(node.left) || ts.isObjectLiteralExpression(node.left))) {
       bindings.push([node.left, node.right]);
-    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      const declaration = checker.getSymbolAtLocation(node.expression)?.valueDeclaration;
+    } else if (ts.isCallExpression(node) &&
+      (ts.isIdentifier(node.expression) || (folderScan && ts.isPropertyAccessExpression(node.expression)))) {
+      const declaration = resolveAlias(checker.getSymbolAtLocation(node.expression))?.valueDeclaration;
       const fn = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : declaration;
       if (fn && (ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn))) {
         for (const [index, parameter] of fn.parameters.entries()) {
@@ -137,9 +198,9 @@ export function scanCoreNames(source, filename = "plugin.ts") {
     }
     ts.forEachChild(node, visit);
   }
-  visit(file);
+  for (const file of files) visit(file);
 
-  // A closure can read an alias whose assignment appears later in the file.
+  // A read can precede the assignment or call that supplies its namespace.
   do {
     changed = false;
     for (const [pattern, expression] of bindings) {
@@ -156,18 +217,21 @@ export function scanCoreNames(source, filename = "plugin.ts") {
   return [...names].sort();
 }
 
-function scanFolder(folder) {
-  const names = new Set();
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entry.name.startsWith(".") || ["node_modules", "coverage"].includes(entry.name)) continue;
-    const filename = join(folder, entry.name);
-    if (entry.isDirectory()) {
-      for (const name of scanFolder(filename)) names.add(name);
-    } else if (entry.isFile() && sourceFile.test(entry.name) && !nonRuntimeFile.test(entry.name)) {
-      for (const name of scanCoreNames(readFileSync(filename, "utf8"), filename)) names.add(name);
+export function scanFolder(folder) {
+  const files = [];
+  function collect(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || ["node_modules", "coverage"].includes(entry.name)) continue;
+      const filename = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        collect(filename);
+      } else if (entry.isFile() && sourceFile.test(entry.name) && !nonRuntimeFile.test(entry.name)) {
+        files.push(parseSource(readFileSync(filename, "utf8"), filename));
+      }
     }
   }
-  return [...names].sort();
+  collect(resolve(folder));
+  return scanFiles(files, true);
 }
 
 /** Compare each mod with both baselines and calculate unused names across the inputs. */
