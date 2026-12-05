@@ -50,6 +50,7 @@ still calls itself.
 
 ### Added
 - [Visible] [Modding-API] **Mod API 2.8.0 adds shop negotiation.** Mods with `registry:store` can accept, counter, change quantity, or cancel a trade using a player-known quote. Core checks each trade and reports when it completes so a mod can remember the agreed price.
+- [Internal] [Modding-API] **Mod repositories gain three build checks.** The checks report Core exports beyond the compatibility promise, engine floors that trail the newest published Core version, and player-facing item text that reveals unidentified properties.
 
 ## [1.23.0-beta.5] - 2026-11-17
 
