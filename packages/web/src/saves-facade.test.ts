@@ -45,11 +45,11 @@ describe("mod saves facade", () => {
     expect(workerSaveAccess(context.saves!)).toBe(door);
   });
 
-  it.each(["sideloaded", "first-party"])("keeps %s Worker resume behind the second controller dialog", async (trust) => {
+  it.each([["sideloaded", "worker"], ["first-party", "worker"], ["first-party", "page"]])("names a %s %s controller in the second dialog", async (trust, execution) => {
     const source = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
     const gate = source.match(/async function confirmControllerActivation\(id: string\): Promise<boolean> \{[\s\S]*?\n\}/u)?.[0];
     if (!gate) throw new Error("The controller consent gate was not found.");
-    const candidate = { id: "probe", manifest: { name: "Probe" }, tier: { trust, execution: "worker" } };
+    const candidate = { id: "probe", manifest: { name: "Probe" }, tier: { trust, execution } };
     const legacy = vi.fn(async () => true);
     const draw = vi.fn(async () => false);
     const run = new Function("controllerCandidates", "confirmBorgActivation", "drawModControllerConsent", `${gate.replace("(id: string): Promise<boolean>", "(id)")}\nreturn confirmControllerActivation("probe");`) as (candidates: () => unknown[], legacyCallback: typeof legacy, drawCallback: typeof draw) => Promise<boolean>;

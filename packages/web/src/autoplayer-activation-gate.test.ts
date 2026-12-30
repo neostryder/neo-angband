@@ -252,6 +252,43 @@ function installLoop(): string {
 }
 
 describe("the boot-time install loop no longer installs unconditionally", () => {
+  it.each([["borg", "squire"], ["squire", "borg"]])("uses the requested %s controller even when %s also volunteers", (requested, other) => {
+    const parsed = ts.createSourceFile("main.ts", SRC, ts.ScriptTarget.ES2023, true);
+    const loop = parsed.statements.find((statement) => ts.isForOfStatement(statement)
+      && statement.expression.getText(parsed) === "controllerCandidates()"
+      && statement.statement.getText(parsed).includes("currentOrPendingAutoplayerId()"));
+    expect(loop).toBeDefined();
+    const drive = () => null;
+    const chosen = vi.fn(() => drive);
+    const unsolicited = vi.fn(() => drive);
+    const candidates = [{ id: other, plugin: { controller: unsolicited } }, { id: requested, plugin: { controller: chosen } }];
+    const emitted = ts.transpileModule(`
+      let pendingAutoplayerInstall = null;
+      const controllerCandidates = () => candidates;
+      const currentOrPendingAutoplayerId = () => pendingAutoplayerInstall?.loaded.id;
+      const justConfirmedAutoplayerId = null;
+      const autoplayerConfirmationKey = (id: string) => id;
+      const rollOnAutoplayerId = requested;
+      const rollOnHeldForBirth = null;
+      const sessionFacts = { newCharacter: true };
+      const incomingAutoplayerContinuation = null;
+      const modHealth = () => ({ run: (_id, _site, run) => run() });
+      const folderRuleFlags = new Map();
+      const state = {};
+      const modOwnFiles = () => [];
+      const CapabilitySet = { fromManifest: () => null };
+      const modPluginContext = () => ({});
+      const controllerInstallOf = (controller) => ({ controller });
+      const reportModFault = () => {};
+      ${loop!.getText(parsed)}
+      return pendingAutoplayerInstall?.loaded.id;
+    `, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.None } }).outputText;
+    const owner = new Function("candidates", "requested", emitted)(candidates, requested);
+    expect(owner).toBe(requested);
+    expect(chosen).toHaveBeenCalledOnce();
+    expect(unsolicited).not.toHaveBeenCalled();
+  });
+
   it("gates the install on the one-shot just-confirmed flag, not on NOSCORE.BORG", () => {
     /* NOSCORE.BORG is permanent and one-way (score-invalidating, never
      * cleared) - reading it as "already asked, skip the prompt" would mean a
@@ -278,7 +315,7 @@ describe("the boot-time install loop no longer installs unconditionally", () => 
     const body = installLoop();
     const rollAt = body.indexOf("rollOnAutoplayerId === loaded.id");
     expect(rollAt).toBeGreaterThan(body.indexOf("justConfirmedAutoplayerId === autoplayerConfirmationKey(loaded.id)"));
-    expect(body).toMatch(/if \(rollOnHeldForBirth === loaded\.id\) continue;/u);
+    expect(body).toMatch(/if \(rollOnHeldForBirth !== null\) continue;/u);
     const at = NO_COMMENTS.indexOf("let rollOnAutoplayerId");
     const loopAt = NO_COMMENTS.indexOf("for (const loaded of controllerCandidates()) {", at);
     const setup = NO_COMMENTS.slice(at, loopAt);

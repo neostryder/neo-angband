@@ -13284,7 +13284,7 @@ async function maybeBirth(): Promise<BootStep> {
       msg: (text) => say(text),
     });
     let acceptedBy: string | null = null;
-    const offered = offerBirth(modBirth.session, modBirth.outcome, (id) => { acceptedBy = id; }, continuationBirthOwner);
+    const offered = offerBirth(modBirth.session, modBirth.outcome, (id) => { acceptedBy = id; }, requestedBirthOwner);
     const offeredChoice = offered ? await offered : undefined;
     if (continuationBirthOwner !== undefined) {
       if (offeredChoice && acceptedBy === continuationBirthOwner) {
@@ -13784,7 +13784,7 @@ async function confirmBorgActivation(): Promise<boolean> {
 async function confirmControllerActivation(id: string): Promise<boolean> {
   const loaded = controllerCandidates().find((candidate) => candidate.id === id);
   if (!loaded) return false;
-  if (loaded.tier.trust === "first-party" && loaded.tier.execution !== "worker") return confirmBorgActivation();
+  if (id === "borg" && loaded.tier.trust === "first-party" && loaded.tier.execution !== "worker") return confirmBorgActivation();
   return await drawModControllerConsent(id, loaded.manifest.name) && controllerCandidates().some((candidate) => candidate.id === id);
 }
 
@@ -16707,14 +16707,15 @@ setScreenPresenter(
 );
 
 const incomingAutoplayerContinuation = reloadStorage.getItem(AUTOPLAYER_CONTINUATION_KEY);
-const continuationBirthOwner = birthPending && requestedControllerId && incomingAutoplayerContinuation
-  && incomingAutoplayerContinuation === continuationKey(requestedControllerId, getActiveId(), "birth")
-  ? requestedControllerId : undefined;
+const requestedBirthOwner = birthPending ? requestedControllerId ?? undefined : undefined;
+const continuationBirthOwner = requestedBirthOwner && incomingAutoplayerContinuation
+  && incomingAutoplayerContinuation === continuationKey(requestedBirthOwner, getActiveId(), "birth")
+  ? requestedBirthOwner : undefined;
 
 /* CHARACTER CREATION (ui:birth.replace): one presenter, offered each birth
  * before the game's own screens, and declining costs nothing. */
 setBirthPresenter(
-  installBirth([...activeModCode().plugins], displayCandidateContext, reportDisplayFault, continuationBirthOwner),
+  installBirth([...activeModCode().plugins], displayCandidateContext, reportDisplayFault, requestedBirthOwner),
   reportDisplayFault,
 );
 
@@ -17043,6 +17044,9 @@ onModConsentChange((id) => {
 });
 
 for (const loaded of controllerCandidates()) {
+  if (rollOnHeldForBirth !== null) continue;
+  if (rollOnAutoplayerId !== null && loaded.id !== rollOnAutoplayerId) continue;
+  if (justConfirmedAutoplayerId !== null && justConfirmedAutoplayerId !== autoplayerConfirmationKey(loaded.id)) continue;
   const makeController = loaded.plugin.controller;
   if (!makeController) continue;
   const holderId = currentOrPendingAutoplayerId();
@@ -17075,7 +17079,6 @@ for (const loaded of controllerCandidates()) {
     if (typeof install.controller !== "function") {
       throw new TypeError("controller() must return a controller function or { controller }");
     }
-    if (rollOnHeldForBirth === loaded.id) continue;
     /* THE GATE (#125, corrected). NOSCORE.BORG is permanent and one-way - it
      * marks a character as having used an autoplayer EVER, for scoring, and
      * must never by itself mean "resume without asking": that would silently
