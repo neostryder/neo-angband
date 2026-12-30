@@ -48,6 +48,8 @@ still calls itself.
 
 ## [Unreleased]
 
+## [1.23.0-beta.9] - 2026-12-30
+
 ### Fixed
 
 - [Visible] Choosing a mod's new character or confirming its activation now asks for and starts that mod, even when both Borg and Squire are installed, and the new character uses that mod's birth presenter when it is eligible.
