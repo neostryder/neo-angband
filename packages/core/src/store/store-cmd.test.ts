@@ -339,6 +339,57 @@ describe("shop-buy / shop-sell / shop-exit reach a real handler (docs/PLANNED.md
     expect(JSON.stringify(saveGame(game))).toBe(before);
   });
 
+  it("asks only the active storefront and sends its offer back before the trade", async () => {
+    const { game, state, general } = townOnGeneralStore(4300);
+    const obj = general.stock.find((item) => item.tval === TV.FOOD)!;
+    const gold = state.actor.player.au;
+    const quote = vi.fn((current: Api2StoreQuote) => {
+      if (!current.interactive) return { kind: "prompt" };
+      if (current.round === 0) return { kind: "prompt", rememberedOffer: 1 };
+      if (current.round === 1) return { kind: "counter", price: current.playerOffer };
+      return { kind: "prompt" };
+    });
+    const settled = vi.fn();
+    const ask = vi.fn(async (current: Api2StoreQuote, _remembered: number | undefined, signal: AbortSignal) => {
+      expect(signal.aborted).toBe(false);
+      return current.round === 0 ? 1 : "accept" as const;
+    });
+    const policy = { quote, settled };
+    state.storeBehaviour!.registerNegotiation(() => policy);
+
+    expect(await game.negotiateBuy(general, obj, 1)).toEqual({ ok: false, failure: "negotiation-invalid" });
+    expect(state.actor.player.au).toBe(gold);
+    expect(await game.negotiateBuy(general, obj, 1, ask)).toMatchObject({ ok: true, price: 1 });
+    expect(ask).toHaveBeenNthCalledWith(1, expect.objectContaining({ interactive: true, quantity: 1 }), 1, expect.any(AbortSignal));
+    expect(quote).toHaveBeenNthCalledWith(3, expect.objectContaining({ playerOffer: 1, interactive: true }));
+    expect(ask).toHaveBeenNthCalledWith(2, expect.objectContaining({ price: 1 }), undefined, expect.any(AbortSignal));
+    expect(settled).toHaveBeenLastCalledWith({ kind: "committed", quote: expect.objectContaining({ price: 1 }) });
+    expect(state.actor.player.au).toBe(gold - 1);
+  });
+
+  it("closes an active bargaining prompt without spending gold", async () => {
+    const { game, state, general } = townOnGeneralStore(4300);
+    const obj = general.stock.find((item) => item.tval === TV.FOOD)!;
+    const gold = state.actor.player.au;
+    const settled = vi.fn();
+    const closed = vi.fn();
+    const ask = vi.fn(async (_quote: Api2StoreQuote, _remembered: number | undefined, signal: AbortSignal) => {
+      return new Promise<"cancel">((resolve) => signal.addEventListener("abort", () => {
+        closed();
+        resolve("cancel");
+      }, { once: true }));
+    });
+    const policy = { quote: () => ({ kind: "prompt" }), settled };
+    state.storeBehaviour!.registerNegotiation(() => policy);
+    const pending = game.negotiateBuy(general, obj, 1, ask);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    game.cancelNegotiation();
+    expect(await pending).toMatchObject({ ok: false, failure: "negotiation-cancelled" });
+    expect(closed).toHaveBeenCalledOnce();
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: "cancelled", transactionId: expect.any(Number) });
+    expect(state.actor.player.au).toBe(gold);
+  });
+
   it("rechecks live funds before accepting and limits the store's offer to the purse", async () => {
     const { game, state, general } = townOnGeneralStore(4300, { birth_no_selling: false });
     const obj = general.stock.find((item) => item.tval === TV.FOOD)!;

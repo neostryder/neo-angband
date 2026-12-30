@@ -1320,8 +1320,9 @@ export function promptTextInline(
   randomize?: () => string,
   row = 0,
   tag?: "rest",
+  options?: { readonly signal: AbortSignal; readonly shortcut?: { readonly label: string; readonly key: string; readonly value: string } },
 ): Promise<string | null> {
-  return textInlineShown(term, restatePrompt(prompt), initial, maxLen, randomize, row, undefined, undefined, tag);
+  return textInlineShown(term, restatePrompt(prompt), initial, maxLen, randomize, row, undefined, undefined, tag, options);
 }
 
 /**
@@ -1340,11 +1341,15 @@ function textInlineShown(
   quantityMax?: number,
   pricing?: { readonly unitPrice: number; readonly gold: number; readonly total: (quantity: number) => number },
   tag?: "rest",
+  options?: { readonly signal: AbortSignal; readonly shortcut?: { readonly label: string; readonly key: string; readonly value: string } },
 ): Promise<string | null> {
+  if (options?.signal.aborted) return Promise.resolve(null);
   return new Promise<string | null>((resolve) => {
     const st: LineEdit = { buf: initial, curs: 0 };
     let firsttime = true;
     let composing = false;
+    let finished = false;
+    const shortcut = options?.shortcut;
     const x = prompt.length;
     /* The price of every quantity the prompt accepts, so a mod replying with a
      * number can show its total before it answers. */
@@ -1368,10 +1373,14 @@ function textInlineShown(
       paintLineEdit(term, x, row, st, firsttime);
     };
     const controls = controlSurface.push({
-      kind: "text", label: prompt, replies: [cancelAction()],
+      kind: "text", label: prompt, replies: [...(shortcut ? [keyAction(shortcut.label, shortcut.key)] : []), cancelAction()],
       text: { value: initial, maxLength: maxLen, submit: (value) => finish(value) },
     });
+    const onAbort = (): void => finish(null);
     const finish = (value: string | null): void => {
+      if (finished) return;
+      finished = true;
+      options?.signal.removeEventListener("abort", onAbort);
       wait.close();
       controls.dispose();
       inputEvents.removeEventListener("keydown", onKey, true);
@@ -1389,6 +1398,10 @@ function textInlineShown(
       }
       ev.preventDefault();
       ev.stopImmediatePropagation();
+      if (shortcut && ev.key.toLowerCase() === shortcut.key && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+        finish(shortcut.value);
+        return;
+      }
       const wasFirst = firsttime;
       firsttime = false;
       /* get_name_keypress' '*' -> player_random_name (ui-input.c L1035-1042). */
@@ -1447,6 +1460,7 @@ function textInlineShown(
     inputEvents.addEventListener("paste", onPaste, true);
     inputEvents.addEventListener("compositionstart", onCompositionStart, true);
     inputEvents.addEventListener("compositionend", onCompositionEnd, true);
+    options?.signal.addEventListener("abort", onAbort, { once: true });
     paint();
   });
 }

@@ -16,12 +16,15 @@ export interface Api2StoreQuote {
   readonly maxPrice: number;
   readonly gold: number;
   readonly round: number;
+  readonly interactive?: true;
+  readonly playerOffer?: number;
 }
 
 export type Api2StoreDecision =
   | { readonly kind: "accept" }
   | { readonly kind: "counter"; readonly price: number }
   | { readonly kind: "quantity"; readonly quantity: number }
+  | { readonly kind: "prompt"; readonly rememberedOffer?: number }
   | { readonly kind: "cancel" };
 
 export type Api2StoreSettlement =

@@ -48,6 +48,10 @@ still calls itself.
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Modding-API] **Mods can ask for a player's offer during a store transaction.** Store negotiation API 2.10.0 lets a mod request an offer through a Core prompt while a store transaction is active, with a remembered offer as an optional suggestion. Core controls the prompt and checks funds, quantity, and ownership before committing the transaction. Mods supply the bargaining rules.
+
 ### Fixed
 
 - [Visible] [Compatibility] **Successor birth now works with Squire and Borg enabled together.** The game uses the successor birth authorized for the active autoplayer, regardless of mod order. Ordinary birth still follows its regular behavior.

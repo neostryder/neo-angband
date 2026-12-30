@@ -46,7 +46,7 @@ import {
 } from "@rpgm-tools/neo-angband-core";
 import type { AgentCommand, GameObject, StartedGame, Store, EarlierObjectOpts } from "@rpgm-tools/neo-angband-core";
 import { setActiveCellTap, type GridPointerInput, type GridSurface } from "./term";
-import { getQuantity, itemSelect, screenRegionSpec } from "./overlay";
+import { getQuantity, itemSelect, promptTextInline, screenRegionSpec } from "./overlay";
 import { openPrompt } from "./prompt-wait";
 import { popRegion, pushRegion, regionSurface } from "./ui-stack";
 import { objectColor, objectName, packMenu, quiverMenu } from "./screens";
@@ -923,6 +923,34 @@ export async function runStore(
     }
   };
 
+  const askForOffer: NonNullable<Parameters<StartedGame["negotiateBuy"]>[3]> = async (quote, remembered, signal) => {
+    const shortcut = remembered === undefined ? undefined : {
+      key: "r", label: t("shop.bargain.reuse", "Reuse price"), value: String(remembered),
+    };
+    const label = shortcut
+      ? t("shop.bargain.offerWithReuse", "Offer (Enter accepts, r reuses) ")
+      : t("shop.bargain.offer", "Offer (Enter accepts) ");
+    let feedback = "";
+    while (!signal.aborted) {
+      paint(t("shop.bargain.quote", "Price {price}   {quantity}x {item}", {
+        item: quote.itemName, quantity: quote.quantity, price: quote.price,
+      }));
+      const status = feedback || (quote.playerOffer !== undefined ? t("shop.bargain.declined", "Offer declined.") : "");
+      if (status) term.prt(0, 1, status.slice(0, term.size().cols - 1), UI_TEXT);
+      const entry = await promptTextInline(term, label, "", 16, undefined, 2, undefined,
+        { signal, ...(shortcut ? { shortcut } : {}) });
+      if (entry === null || signal.aborted) return "cancel";
+      const input = entry.trim();
+      if (input === "" && (quote.direction === "sell" || quote.price <= quote.gold)) return "accept";
+      const price = /^\d+$/u.test(input) ? Number(input) : NaN;
+      const min = quote.direction === "sell" && quote.basePrice === 0 ? 0 : 1;
+      const max = quote.direction === "sell" ? quote.maxPrice : Math.min(quote.maxPrice, quote.gold);
+      if (Number.isSafeInteger(price) && price >= min && price <= max) return price;
+      feedback = t("shop.bargain.invalidOffer", "Offer {min}-{max} gold", { min, max });
+    }
+    return "cancel";
+  };
+
   /**
    * store_purchase (ui-store.c L595): work out the amount (single item, or the
    * max the player can afford and carry), prompt "Buy how many?" when it is more
@@ -1012,7 +1040,7 @@ export async function runStore(
       storeSay(entry);
       return;
     }
-    const pending = negotiating ? game.negotiateBuy(store, obj, amt) : null;
+    const pending = negotiating ? game.negotiateBuy(store, obj, amt, askForOffer) : null;
     if (negotiating && !pending) return;
     const result = pending ? await awaitNegotiation(pending) : game.buy(store, obj, amt);
     if (!result.ok) {
@@ -1136,8 +1164,8 @@ export async function runStore(
     }
     if (negotiating) paint();
     const pending = !negotiating ? null : picked.kind === "handle"
-      ? game.negotiateSell(store, picked.handle, amt)
-      : game.negotiateSellFloor(store, picked.obj, amt);
+      ? game.negotiateSell(store, picked.handle, amt, askForOffer)
+      : game.negotiateSellFloor(store, picked.obj, amt, askForOffer);
     if (negotiating && !pending) return;
     const result = pending ? await awaitNegotiation(pending) : picked.kind === "handle"
         ? game.sell(store, picked.handle, amt)

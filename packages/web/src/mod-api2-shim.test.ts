@@ -28,6 +28,7 @@ import {
 } from "@rpgm-tools/neo-angband-core";
 import {
   API2_HOOK_NAMES,
+  MOD_API2_VERSION,
   API2_POLICY_KINDS,
   CapabilitySet,
   defineApi2Mod,
@@ -544,7 +545,7 @@ describe("an API 2 definition through the shim", () => {
     const { hooks } = load("modern", plugin);
     expect(hooks?.messageText?.("hello")).toBe("hello!");
     expect(started?.meta.id).toBe("modern");
-    expect(started?.meta.api).toBe("2.9.0");
+    expect(started?.meta.api).toBe(MOD_API2_VERSION);
     expect(started?.hooks.active).toEqual(["messageText"]);
     expect(started?.hooks.available).toEqual(API2_HOOK_NAMES);
     expect(started?.manage).toBeUndefined();

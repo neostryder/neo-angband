@@ -222,7 +222,7 @@ import {
 import type { BuyResult, SellResult, TxnKnowledge } from "../store/transact.js";
 import { storeCheckNum } from "../store/store.js";
 import { installStoreCommands } from "../store/store-cmd.js";
-import { makeStoreNegotiation } from "../store/negotiate.js";
+import { makeStoreNegotiation, type StoreBargainingPrompt } from "../store/negotiate.js";
 import { priceItem } from "../store/price.js";
 import {
   addMonsterMessage,
@@ -644,9 +644,9 @@ export interface StartedGame {
    */
   sellFloor: (store: Store, obj: GameObject, amt: number) => SellResult;
   /** Null preserves the fixed-price path when no negotiation policy applies. */
-  negotiateBuy: (store: Store, obj: GameObject, amt: number) => Promise<BuyResult> | null;
-  negotiateSell: (store: Store, handle: number, amt: number) => Promise<SellResult> | null;
-  negotiateSellFloor: (store: Store, obj: GameObject, amt: number) => Promise<SellResult> | null;
+  negotiateBuy: (store: Store, obj: GameObject, amt: number, ask?: StoreBargainingPrompt) => Promise<BuyResult> | null;
+  negotiateSell: (store: Store, handle: number, amt: number, ask?: StoreBargainingPrompt) => Promise<SellResult> | null;
+  negotiateSellFloor: (store: Store, obj: GameObject, amt: number, ask?: StoreBargainingPrompt) => Promise<SellResult> | null;
   negotiates: (store: Store, direction: "buy" | "sell") => boolean;
   cancelNegotiation: () => void;
   /**
@@ -4360,17 +4360,17 @@ function makeStoreApi(
   const { negotiate, negotiates, cancelNegotiation } = makeStoreNegotiation(state,
     (store, obj, selling, quantity) => storeApi.price(store, objectCopyAmt(obj, quantity), selling, quantity),
     noSelling);
-  const negotiateBuy: StartedGame["negotiateBuy"] = (store, obj, amt) =>
+  const negotiateBuy: StartedGame["negotiateBuy"] = (store, obj, amt, ask) =>
     negotiate(store, obj, "buy", amt, () => store.stock.includes(obj),
-      (quantity, price) => storeApi.buy(store, obj, quantity, price));
-  const negotiateSell: StartedGame["negotiateSell"] = (store, handle, amt) => {
+      (quantity, price) => storeApi.buy(store, obj, quantity, price), ask);
+  const negotiateSell: StartedGame["negotiateSell"] = (store, handle, amt, ask) => {
     const obj = state.gear.store.get(handle);
     return obj ? negotiate(store, obj, "sell", amt, () => state.gear.store.get(handle) === obj,
-      (quantity, price) => storeApi.sell(store, handle, quantity, price)) : null;
+      (quantity, price) => storeApi.sell(store, handle, quantity, price), ask) : null;
   };
-  const negotiateSellFloor: StartedGame["negotiateSellFloor"] = (store, obj, amt) =>
+  const negotiateSellFloor: StartedGame["negotiateSellFloor"] = (store, obj, amt, ask) =>
     negotiate(store, obj, "sell", amt, () => squareHoldsObject(state, state.actor.grid, obj),
-      (quantity, price) => storeApi.sellFloor(store, obj, quantity, price));
+      (quantity, price) => storeApi.sellFloor(store, obj, quantity, price), ask);
   const api = {
     ...storeApi, negotiateBuy, negotiateSell, negotiateSellFloor, negotiates, cancelNegotiation,
     buy: (store: Store, obj: GameObject, amt: number) => storeApi.buy(store, obj, amt),

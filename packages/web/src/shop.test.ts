@@ -219,7 +219,7 @@ describe("store selection description", () => {
     await tick();
     dispatchStoreKey("o");
     await tick();
-    expect(game.negotiateBuy).toHaveBeenCalledExactlyOnceWith(shop, item, 1);
+    expect(game.negotiateBuy).toHaveBeenCalledExactlyOnceWith(shop, item, 1, expect.any(Function));
     expect(game.buy).not.toHaveBeenCalled();
     expect(host.rowZero()).toContain("You bought a ration of food for 1 gold.");
 
@@ -232,6 +232,43 @@ describe("store selection description", () => {
     await tick();
     dispatchStoreKey("Escape");
     await tick();
+    dispatchStoreKey("Escape");
+    await done;
+  });
+
+  it("opens the player's store prompt and submits a remembered price with R", async () => {
+    const host = recordingStoreTerm();
+    const item = selectionStock("a ration of food", 1);
+    item.number = 2;
+    const shop = store([item]);
+    const game = selectionGame();
+    game.state.actor.player.au = 100;
+    game.negotiates = () => true;
+    const offer = vi.fn();
+    game.negotiateBuy = async (_store, _item, _quantity, ask) => {
+      if (!ask) throw new Error("Expected a storefront prompt");
+      const signal = new AbortController().signal;
+      const base = {
+        transactionId: 1, key: "stock", direction: "buy" as const, store: { feat: shop.feat, name: shop.featName },
+        owner: { index: 0, name: "Shopkeeper", purse: 100 }, itemKey: "food", itemName: "Ration",
+        quantity: 1, maxQuantity: 2, basePrice: 12, price: 12, maxPrice: 100, gold: 100, round: 0,
+      };
+      offer(await ask(base, 11, signal));
+      offer(await ask({ ...base, price: 11, round: 1 }, undefined, signal));
+      return { ok: true, price: 11, bought: item };
+    };
+    const done = runStore(host, game, shop, () => {}, {} as never, deps);
+    await tick();
+    dispatchStoreKey("Enter");
+    await tick();
+    dispatchStoreKey("o");
+    await tick();
+    dispatchStoreKey("R");
+    await tick();
+    dispatchStoreKey("Enter");
+    await tick();
+    expect(offer.mock.calls).toEqual([[11], ["accept"]]);
+    expect(host.rowZero()).toContain("You bought a ration of food for 11 gold.");
     dispatchStoreKey("Escape");
     await done;
   });

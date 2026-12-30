@@ -11,6 +11,12 @@ import type { Store } from "./store.js";
 type NegotiationFailure = { ok: false; failure: "negotiation-cancelled" | "negotiation-invalid" };
 const CANCELLED = Symbol("cancelled negotiation");
 
+export type StoreBargainingPrompt = (
+  quote: Api2StoreQuote,
+  rememberedOffer: number | undefined,
+  signal: AbortSignal,
+) => Promise<number | "accept" | "cancel">;
+
 /** Whole numbers outside the quote's bounds would authorize a different trade. */
 function within(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
@@ -34,6 +40,7 @@ export function makeStoreNegotiation(
     amount: number,
     present: () => boolean,
     commit: (quantity: number, price: number) => Result,
+    ask?: StoreBargainingPrompt,
   ): Promise<Result | NegotiationFailure> | null {
     const policy = policyFor(store, direction);
     if (!policy) return null;
@@ -71,9 +78,12 @@ export function makeStoreNegotiation(
       basePriceFor(store, obj, selling, quantity) === basePrice;
 
     let closed = false;
+    let playerOffer: number | undefined;
+    const promptLifetime = new AbortController();
     const cancellation = new Promise<typeof CANCELLED>((resolve) => {
       cancelPending = () => {
         closed = true;
+        promptLifetime.abort();
         resolve(CANCELLED);
       };
     });
@@ -89,20 +99,37 @@ export function makeStoreNegotiation(
             transactionId, key: JSON.stringify([store.featName, itemIdentity, quantity]), direction,
             store: storeView, owner: ownerView, itemKey, itemName: view.baseName,
             quantity, maxQuantity, basePrice, price, maxPrice, gold: player.au, round,
+            ...(ask ? { interactive: true as const } : {}),
+            ...(playerOffer !== undefined ? { playerOffer } : {}),
           });
+          playerOffer = undefined;
           const decision: unknown = await Promise.race([cancellation, policy.quote(quote)]);
           if (closed || decision === CANCELLED || !isCurrent()) return cancelled;
           if (!decision || typeof decision !== "object" || Array.isArray(decision)) return invalid;
           const action: unknown = Object.getOwnPropertyDescriptor(decision, "kind")?.value;
           const fieldCount = Reflect.ownKeys(decision).length;
-          if (action === "accept" || action === "cancel") {
-            if (fieldCount !== 1) return invalid;
-            if (action === "cancel") return cancelled;
+          const acceptQuote = (): Result | NegotiationFailure => {
             const liveMax = selling ? Math.min(maxPrice, Number.MAX_SAFE_INTEGER - player.au) : maxPrice;
             if (!within(price, minPrice, liveMax)) return invalid;
             const result = commit(quantity, price);
             if (result.ok) settlement = { kind: "committed", quote };
             return result;
+          };
+          if (action === "accept" || action === "cancel") {
+            if (fieldCount !== 1) return invalid;
+            return action === "cancel" ? cancelled : acceptQuote();
+          }
+          if (action === "prompt") {
+            if (!ask || (fieldCount !== 1 && fieldCount !== 2)) return invalid;
+            const offerMax = selling ? maxPrice : Math.min(maxPrice, player.au);
+            const remembered = Object.getOwnPropertyDescriptor(decision, "rememberedOffer")?.value;
+            if (fieldCount === 2 && !within(remembered, minPrice, offerMax)) return invalid;
+            const answer = await Promise.race([cancellation, ask(quote, remembered, promptLifetime.signal)]);
+            if (closed || answer === CANCELLED || answer === "cancel" || !isCurrent()) return cancelled;
+            if (answer === "accept") return acceptQuote();
+            if (!within(answer, minPrice, offerMax)) return invalid;
+            playerOffer = answer;
+            continue;
           }
           if (fieldCount !== 2) return invalid;
           const offer: unknown = Object.getOwnPropertyDescriptor(decision, "price")?.value;
@@ -122,6 +149,7 @@ export function makeStoreNegotiation(
         return invalid;
       } finally {
         clearTimeout(deadline);
+        promptLifetime.abort();
         cancelPending = null;
         if (policyFor(store, direction) === policy) {
           try {
