@@ -48,6 +48,8 @@ still calls itself.
 
 ## [Unreleased]
 
+## [1.23.0-beta.10] - 2026-12-30
+
 ### Added
 
 - [Visible] [Modding-API] `ModProject.build()` now also accepts a readonly array of loaded packs, such as `build([core, dependency])`, and composes them as distinct packs. Callers supply Core and declared dependencies. Record ownership is preserved, missing dependencies are reported as before, and existing `build()` and single-pack calls remain valid.
