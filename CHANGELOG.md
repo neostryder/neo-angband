@@ -48,6 +48,8 @@ still calls itself.
 
 ## [Unreleased]
 
+## [1.23.0-beta.7] - 2026-12-30
+
 ### Added
 - [Visible] [Modding-API] Mod API 2.9.0 awaits in-process birth presenter decisions, so a mod can read saved preferences before choosing to run character creation, and a declined or failed presenter returns birth to Core.
 
