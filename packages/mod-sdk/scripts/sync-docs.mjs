@@ -40,6 +40,7 @@ export const documents = [
   "tutorials/05-hook-behaviour.md",
   "tutorials/06-add-an-option.md",
   "tutorials/07-add-an-artifact.md",
+  "tutorials/08-add-a-store.md",
   "tutorials/README.md",
 ];
 

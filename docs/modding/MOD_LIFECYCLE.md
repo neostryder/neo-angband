@@ -447,6 +447,8 @@ Authors check a pack in CI with `neo-angband-mod-check` (the same rules the game
 
 ### Running the checks in a mod repository's CI
 
+Once you have an export, learn how to run `neo-angband-mod-check` against it and create the tag that Neo Angband can install in ModForge's [publishing guide](https://github.com/neostryder/neo-angband-mod-forge/blob/master/docs/PUBLISHING.md).
+
 The SDK package `@rpgm-tools/neo-angband-mod-sdk` ships the `neo-angband-mod-check` command, so a mod repository needs no Core checkout. A mod repository adds the SDK as a dev dependency and runs the command from the repository root. The fixed checks (undeclared reads of the `ctx` object, dangling references, and record checks) are in SDK releases after 1.22.0. SDK 1.22.0 and earlier run only the requirement rules.
 
 A CI job runs these steps:

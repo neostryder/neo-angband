@@ -198,6 +198,8 @@ that adds flavours as well as objects gets the credit for them.
 
 ## Assembling a whole mod
 
+To start a draft, preview a record against the game's data, and export a mod folder, follow the steps in ModForge's [authoring guide](https://github.com/neostryder/neo-angband-mod-forge/blob/master/docs/AUTHORING.md).
+
 `ModProject` is the same shortcuts wrapped around a manifest, and it composes
 through the real pipeline before it says anything.
 

@@ -13,6 +13,8 @@ A mod that only changes records needs no code: drop `manifest.json` plus one
 
 ## The shape
 
+For plugins, use ModForge's [scaffolding guide](https://github.com/neostryder/neo-angband-mod-forge/blob/master/docs/SCAFFOLDING.md) and [plugin testing guide](https://github.com/neostryder/neo-angband-mod-forge/blob/master/docs/PLUGIN_TESTING.md).
+
 A mod is a **folder**, and it may hold as much as it needs to: several scripts,
 records, images, sounds, data of its own.
 

@@ -1,10 +1,6 @@
 # Modding Neo Angband
 
-> ## New to this? Don't start here.
->
-> **[Make a mod](tutorials/README.md)** is the front door: seven short tutorials,
-> the first of which is two files and takes about five minutes. This page is the
-> reference: it enumerates, it does not teach.
+> New to modding? ModForge has [eight beginner tutorials](tutorials/README.md).
 
 Moddability is a ratified pillar of this project (PORT_PLAN.md decisions
 13-21): every aspect of the game is open to mods, including capabilities
@@ -91,7 +87,7 @@ that has not been settled.
 
 ## Contents
 
-- `tutorials/`: **the beginner path**, seven tiny mods with one idea each, each ending in something visible on screen. The finished mod for every tutorial is a real folder under `samples/tutorials/` that is composed against the real game data on every test run, so a tutorial cannot quietly stop working. Start there if you have not written a mod for this game before.
+- [ModForge tutorials](tutorials/README.md): links to all eight beginner tutorials. Engine tests use the Core example folders at `samples/tutorials/`.
 - `FEATURE_RESTORATION.md`: bringing back mechanics that later versions of Angband dropped, without changing vanilla. It covers the research rules a restoration has to follow and why restoration is the best available test of whether the mod system is real.
 - This page: pack anatomy, manifests, and record composition (live today, backed by `@rpgm-tools/neo-angband-mod-sdk`).
 - `REQUIREMENTS.md`: **exactly what a mod must provide**. It is generated from the rules the game enforces (`packages/mod-sdk/src/standards.ts`) and the fixed checks (`packages/mod-sdk/src/checks/`), and a test fails if the doc and the code ever disagree. Run them against your own folder or zip before publishing: `npx neo-angband-mod-check path/to/your-mod`. Start here.
