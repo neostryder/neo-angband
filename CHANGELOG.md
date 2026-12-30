@@ -53,6 +53,7 @@ still calls itself.
 
 ### Changed
 - [Visible] [UI] You can let the active autoplayer keep playing after its character dies and it creates a successor, until you take back the keyboard. The game still asks before an autoplayer plays any unrelated character you load.
+- [Internal] [Security] Desktop packaging now uses tar 8 and node-gyp 13, which removes the tar 7 advisories from the locked dependency tree.
 
 ## [1.23.0-beta.6] - 2026-12-29
 
