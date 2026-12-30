@@ -48,6 +48,10 @@ still calls itself.
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Compatibility] **The SDK checker accepts valid data-only mods, including the starter from ModForge's first tutorial.** It validates the original manifest with its schema envelope and reports unsupported schema versions instead of silently skipping them.
+
 ## [1.23.0-beta.9] - 2026-12-30
 
 ### Fixed

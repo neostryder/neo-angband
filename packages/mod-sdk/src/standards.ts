@@ -157,14 +157,20 @@ function admitsApi2(range: string): boolean {
   }
 }
 
-function manifestObject(mod: ModUnderTest): Record<string, unknown> | null {
+function manifestDocument(mod: ModUnderTest): Record<string, unknown> | null {
   if (mod.manifestText === null) return null;
   try {
-    const v: unknown = JSON.parse(mod.manifestText);
-    return manifestFields(v) ?? null;
+    const raw: unknown = JSON.parse(mod.manifestText);
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? raw as Record<string, unknown>
+      : null;
   } catch {
     return null;
   }
+}
+
+function manifestObject(mod: ModUnderTest): Record<string, unknown> | null {
+  return manifestFields(manifestDocument(mod)) ?? null;
 }
 
 const hasFile = (mod: ModUnderTest, name: string): boolean =>
@@ -219,7 +225,7 @@ export const MOD_REQUIREMENTS: readonly Requirement[] = [
       "The check uses the game's own validator, so a manifest that passes here passes " +
       "at install too.",
     check: (mod) => {
-      const m = manifestObject(mod);
+      const m = manifestDocument(mod);
       if (m === null) return null; // an earlier rule owns this
       try {
         /* Delegated, not re-implemented. Every field rule - kebab-case ids, semver

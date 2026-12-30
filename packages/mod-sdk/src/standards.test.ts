@@ -20,6 +20,7 @@ import {
   requirementsMarkdown,
   type ModUnderTest,
 } from "./standards.js";
+import { validateManifest } from "./manifest.js";
 
 const GOOD_MANIFEST = {
   id: "demo",
@@ -54,6 +55,31 @@ describe("the baseline", () => {
     expect(r.errors).toEqual([]);
     expect(r.advice).toEqual([]);
     expect(r.ok).toBe(true);
+  });
+});
+
+const SCHEMA2_CONTENT = {
+  format: "neo-angband/mod/manifest",
+  schemaVersion: 2,
+  data: {
+    ...GOOD_MANIFEST,
+    facets: ["content"],
+    engine: { range: ">=1.23.0-beta.4", because: "Core beta.4" },
+    dependencies: { required: { core: { range: "*" } } },
+    affectsGameplay: true,
+    api: "*",
+    runtime: "data",
+  },
+};
+
+describe("schema 2 manifest checks", () => {
+  it("accepts a data-only manifest", () => {
+    expect(validateManifest(SCHEMA2_CONTENT).runtime).toBe("data");
+    expect(checkMod(goodMod({}, SCHEMA2_CONTENT)).errors).toEqual([]);
+  });
+
+  it("reports an unsupported manifest version", () => {
+    expect(failed(goodMod({}, { ...SCHEMA2_CONTENT, schemaVersion: 3 }))).toContain("manifest-fields");
   });
 });
 
