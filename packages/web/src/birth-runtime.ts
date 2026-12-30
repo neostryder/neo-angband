@@ -27,7 +27,7 @@ export const BIRTH_CAPABILITY = "ui:birth.replace";
 /** A mod's character creation wizard. */
 export interface BirthPresenter {
   /** Return true to take this character creation; anything else declines it. */
-  show(session: ModBirthSession): boolean | undefined;
+  show(session: ModBirthSession): boolean | undefined | Promise<boolean | undefined>;
 }
 
 export interface BirthPlugin {
@@ -134,15 +134,23 @@ export function offerBirth(
   }
   const owner = currentBirthPresenter();
   if (!owner) return undefined;
-  let taken: boolean | undefined;
+  const fail = (error: unknown): undefined => {
+    if (currentBirthPresenter() === owner) {
+      broken = true;
+      faultReporter(owner.id, "its character creation failed to open, so the game shows its own from now on", error);
+    }
+    return undefined;
+  };
+  let taken: ReturnType<BirthPresenter["show"]>;
   try {
     taken = owner.presenter.show(session);
   } catch (error) {
-    broken = true;
-    faultReporter(owner.id, "its character creation failed to open, so the game shows its own from now on", error);
-    return undefined;
+    return fail(error);
   }
-  if (taken !== true) return undefined;
+  if (taken === false || taken === undefined) return undefined;
   const region = pushRegion(regionSpec(owner.id));
-  return outcome.finally(() => region.release());
+  const decision = taken === true
+    ? outcome
+    : Promise.resolve(taken).then((accepted) => accepted === true && currentBirthPresenter() === owner ? outcome : undefined, fail);
+  return decision.finally(() => region.release());
 }

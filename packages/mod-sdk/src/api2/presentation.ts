@@ -425,7 +425,7 @@ export interface Api2BirthSession {
 }
 
 export interface Api2BirthPresenter {
-  show(session: Api2BirthSession): boolean | undefined;
+  show(session: Api2BirthSession): boolean | undefined | Promise<boolean | undefined>;
 }
 
 export interface Api2TitleAction {

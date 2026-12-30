@@ -48,6 +48,9 @@ still calls itself.
 
 ## [Unreleased]
 
+### Added
+- [Visible] [Modding-API] `Api2BirthPresenter.show` can now return a promise that Core awaits, and a result of `false` or `undefined` still falls back to character creation in Core.
+
 ## [1.23.0-beta.6] - 2026-12-29
 
 ### Added

@@ -216,4 +216,36 @@ describe("birth runtime", () => {
     expect(await taken).toBeNull();
     setBirthPresenter(null);
   });
+
+  it("lets a presenter read preferences before taking creation", async () => {
+    const { session: s, outcome } = session();
+    setBirthPresenter({ id: "m", presenter: { show: async () => true } });
+    const taken = offerBirth(s, outcome);
+    expect(taken).toBeDefined();
+    s.cancel();
+    await expect(taken).resolves.toBeNull();
+    setBirthPresenter(null);
+  });
+
+  it("falls back when an async presenter declines or fails", async () => {
+    const { session: s, outcome } = session();
+    const fault = vi.fn();
+    setBirthPresenter({ id: "m", presenter: { show: async () => false } }, fault);
+    await expect(offerBirth(s, outcome)).resolves.toBeUndefined();
+    expect(fault).not.toHaveBeenCalled();
+
+    setBirthPresenter({ id: "m", presenter: { show: async () => { throw new Error("preferences unavailable"); } } }, fault);
+    await expect(offerBirth(s, outcome)).resolves.toBeUndefined();
+    expect(fault).toHaveBeenCalledOnce();
+    expect(offerBirth(s, outcome)).toBeUndefined();
+    setBirthPresenter(null);
+  });
+
+  it("drops a pending decision when its presenter is removed", async () => {
+    const { session: s, outcome } = session();
+    setBirthPresenter({ id: "m", presenter: { show: async () => true } });
+    const taken = offerBirth(s, outcome);
+    setBirthPresenter(null);
+    await expect(taken).resolves.toBeUndefined();
+  });
 });
