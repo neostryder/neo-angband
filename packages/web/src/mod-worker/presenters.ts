@@ -24,14 +24,14 @@ interface Owner {
 
 const owners = new Map<symbol, Owner>();
 interface Visibility { yielded: boolean; refresh?: () => void }
-function lastOwner(family: "menu" | "screen" | "management" | "birth"): Owner | undefined {
-  return [...owners.values()].filter((owner) => owner.current() && owner[family]).at(-1);
+function lastOwner(family: "menu" | "screen" | "management" | "birth", id?: string): Owner | undefined {
+  return [...owners.values()].filter((owner) => (id === undefined || owner.id === id) && owner.current() && owner[family]).at(-1);
 }
 
 export function workerMenuOwner(): InstalledMenu | null { return lastOwner("menu")?.menu ?? null; }
 export function workerScreenOwner(): InstalledScreen | null { return lastOwner("screen")?.screen ?? null; }
 export function workerManagementOwner(): Owner["management"] { return lastOwner("management")?.management; }
-export function workerBirthOwner(): Owner["birth"] { return lastOwner("birth")?.birth; }
+export function workerBirthOwner(id?: string): Owner["birth"] { return lastOwner("birth", id)?.birth; }
 
 /** The host retains the display, input handlers, and action implementations. */
 export function createWorkerPresenters(options: {

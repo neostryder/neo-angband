@@ -78,8 +78,10 @@ export function installBirth(
   candidates: readonly BirthPlugin[],
   contextFor: (id: string) => ModPluginContext,
   reportFault: ReportFault,
+  requestedOwner?: string,
 ): InstalledBirth | null {
-  const eligible = candidates.filter((candidate) => birthClaimed(candidate, reportFault));
+  const eligible = candidates.filter((candidate) =>
+    (requestedOwner === undefined || candidate.id === requestedOwner) && birthClaimed(candidate, reportFault));
   const winner = eligible[eligible.length - 1];
   if (!winner) return null;
   let returned: BirthPresenter | undefined;
@@ -127,14 +129,20 @@ export function offerBirth(
   session: ModBirthSession,
   outcome: Promise<BirthChoice | null>,
   acceptedBy?: (id: string) => void,
+  requestedOwner?: string,
 ): Promise<BirthChoice | null | undefined> | undefined {
-  const worker = workerBirthOwner();
+  const worker = workerBirthOwner(requestedOwner);
   if (worker) {
     const region = pushRegion(regionSpec("worker"));
-    return worker(session).then((taken) => taken ? outcome : undefined).finally(() => region.release());
+    return worker(session).then(async (taken) => {
+      if (!taken) return undefined;
+      const choice = await outcome;
+      if (choice && requestedOwner !== undefined) acceptedBy?.(requestedOwner);
+      return choice;
+    }).finally(() => region.release());
   }
   const owner = currentBirthPresenter();
-  if (!owner) return undefined;
+  if (!owner || (requestedOwner !== undefined && owner.id !== requestedOwner)) return undefined;
   const fail = (error: unknown): undefined => {
     if (currentBirthPresenter() === owner) {
       broken = true;

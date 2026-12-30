@@ -13284,12 +13284,11 @@ async function maybeBirth(): Promise<BootStep> {
       msg: (text) => say(text),
     });
     let acceptedBy: string | null = null;
-    const offered = offerBirth(modBirth.session, modBirth.outcome, (id) => { acceptedBy = id; });
+    const offered = offerBirth(modBirth.session, modBirth.outcome, (id) => { acceptedBy = id; }, continuationBirthOwner);
     const offeredChoice = offered ? await offered : undefined;
-    if (incomingAutoplayerContinuation && requestedControllerId
-      && incomingAutoplayerContinuation === continuationKey(requestedControllerId, getActiveId(), "birth")) {
-      if (offeredChoice && acceptedBy === requestedControllerId) {
-        const resume = continuationKey(requestedControllerId, getActiveId(), "resume");
+    if (continuationBirthOwner !== undefined) {
+      if (offeredChoice && acceptedBy === continuationBirthOwner) {
+        const resume = continuationKey(continuationBirthOwner, getActiveId(), "resume");
         if (resume) reloadStorage.setItem(AUTOPLAYER_CONTINUATION_KEY, resume);
       } else {
         requestedControllerId = null;
@@ -16707,10 +16706,15 @@ setScreenPresenter(
   installScreen([...activeModCode().plugins], displayCandidateContext, reportDisplayFault),
 );
 
+const incomingAutoplayerContinuation = reloadStorage.getItem(AUTOPLAYER_CONTINUATION_KEY);
+const continuationBirthOwner = birthPending && requestedControllerId && incomingAutoplayerContinuation
+  && incomingAutoplayerContinuation === continuationKey(requestedControllerId, getActiveId(), "birth")
+  ? requestedControllerId : undefined;
+
 /* CHARACTER CREATION (ui:birth.replace): one presenter, offered each birth
  * before the game's own screens, and declining costs nothing. */
 setBirthPresenter(
-  installBirth([...activeModCode().plugins], displayCandidateContext, reportDisplayFault),
+  installBirth([...activeModCode().plugins], displayCandidateContext, reportDisplayFault, continuationBirthOwner),
   reportDisplayFault,
 );
 
@@ -17030,7 +17034,6 @@ try {
 } catch {
   /* best-effort; worst case this boot asks, which is the safe direction */
 }
-const incomingAutoplayerContinuation = reloadStorage.getItem(AUTOPLAYER_CONTINUATION_KEY);
 reloadStorage.removeItem(AUTOPLAYER_CONTINUATION_KEY);
 onModConsentChange((id) => {
   workerPlugins.get(id)?.teardown();

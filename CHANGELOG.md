@@ -48,6 +48,10 @@ still calls itself.
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Compatibility] **Successor birth now works with Squire and Borg enabled together.** The game uses the successor birth authorized for the active autoplayer, regardless of mod order. Ordinary birth still follows its regular behavior.
+
 ## [1.23.0-beta.7] - 2026-12-30
 
 ### Added

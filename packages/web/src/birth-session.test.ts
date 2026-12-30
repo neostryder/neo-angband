@@ -230,6 +230,21 @@ describe("birth runtime", () => {
     setBirthPresenter(null);
   });
 
+  it("offers an autoplay successor to its owner regardless of mod order", () => {
+    const candidates = ["borg", "squire"].map((id) => ({
+      id,
+      manifest: manifest([BIRTH_CAPABILITY]),
+      plugin: { birth: vi.fn(() => ({ show: () => undefined })) },
+    }));
+    const context = () => ({}) as never;
+    const fault = vi.fn();
+    expect(installBirth(candidates, context, fault, "borg")?.id).toBe("borg");
+    expect(candidates[1]!.plugin.birth).not.toHaveBeenCalled();
+    expect(installBirth([...candidates].reverse(), context, fault, "squire")?.id).toBe("squire");
+    expect(installBirth(candidates, context, fault)?.id).toBe("squire");
+    expect(installBirth(candidates, context, fault, "disabled")).toBeNull();
+  });
+
   it("lets a presenter read preferences before taking creation", async () => {
     const { session: s, outcome } = session();
     setBirthPresenter({ id: "m", presenter: { show: async () => true } });
