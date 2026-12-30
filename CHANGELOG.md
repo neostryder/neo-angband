@@ -48,6 +48,8 @@ still calls itself.
 
 ## [Unreleased]
 
+## [1.23.0-beta.6] - 2026-12-29
+
 ### Added
 - [Internal] [Compatibility] The Windows desktop lab can now run without opening or focusing a game window.
 - [Visible] [Modding-API] **Mod API 2.8.0 adds shop negotiation.** Mods with `registry:store` can accept, counter, change quantity, or cancel a trade using a player-known quote. Core checks each trade and reports when it completes so a mod can remember the agreed price.
@@ -2337,7 +2339,8 @@ The initial public alpha release.
 - **Deterministic and seeded** generation throughout, with a save format built
   to survive modular content.
 
-[Unreleased]: https://github.com/neostryder/neo-angband/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/neostryder/neo-angband/compare/v1.23.0-beta.6...HEAD
+[1.23.0-beta.6]: https://github.com/neostryder/neo-angband/compare/v1.23.0-beta.5...v1.23.0-beta.6
 [0.24.0]: https://github.com/neostryder/neo-angband/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/neostryder/neo-angband/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/neostryder/neo-angband/compare/v0.21.0...v0.22.0
