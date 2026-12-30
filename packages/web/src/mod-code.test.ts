@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setConsentBindings } from "./mod-consent-binding";
 import * as snapshots from "./mod-code-snapshot";
 import { problemLines } from "./mod-problems";
-import type { PackManifest } from "@rpgm-tools/neo-angband-mod-sdk";
+import { MOD_API2_VERSION, type PackManifest } from "@rpgm-tools/neo-angband-mod-sdk";
 import { loadModCode as loadCode, hasPlugin, hasWorkerPlugin, PLUGIN_FILE } from "./mod-code";
 import type { CodeUrlResolver, DiskPack } from "./disk-packs";
 import { MOD_API_MIN, MOD_API_VERSION, modApiVerdict, validateModPlugin } from "./mod-plugin";
@@ -108,8 +108,9 @@ describe("a folder can supply code", () => {
     });
     expect(report.workers).toEqual([]);
     expect(report.problems).toEqual([
-      { id: "preview", why: expect.stringMatching(/retired Worker preview ABI.*rebuild it against mod API 2\.8\.0/u) },
+      { id: "preview", why: expect.stringMatching(/retired Worker preview ABI/u) },
     ]);
+    expect(report.problems[0]?.why).toContain(`rebuild it against mod API ${MOD_API2_VERSION}`);
   });
 
   it("refuses a Worker mod whose API range this build does not run", async () => {
