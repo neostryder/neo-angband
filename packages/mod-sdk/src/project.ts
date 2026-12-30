@@ -195,17 +195,12 @@ export class ModProject {
   }
 
   /**
-   * Compose this mod on top of `core` and check what comes out.
-   *
-   * `core` is the base game as a LoadedPack - `{manifest, files: {object:
-   * {records: [...]}, ...}}`, which is what every host already builds. Without
-   * it the mod is checked ALONE, which is honest but much weaker: every
-   * reference to a core record reads as dangling, so `build()` with no core
-   * says so in a finding rather than pretending the result means anything.
+   * Builds the project against one loaded pack or a readonly array of loaded packs. With an array, such as `build([core, dependency])`, each entry is passed to the engine composer as a distinct pack, so record ownership is preserved. The caller supplies Core and every declared dependency, and missing dependencies are reported in the build result. Calling `build()` or passing a single pack remains valid.
    */
-  build(core?: LoadedPack): ProjectBuild {
+  build(base: LoadedPack | readonly LoadedPack[] = []): ProjectBuild {
     const mine = this.toPack();
-    const packs = core === undefined ? [mine] : [core, mine];
+    const basePacks = "manifest" in base ? [base] : base;
+    const packs = [...basePacks, mine];
     /* REPORT, NEVER THROW. resolveLoadOrder throws on a missing dependency or a
      * cycle, and both are things a mod under construction routinely has - a mod
      * that depends on core, built before core is passed in, is the first thing
@@ -246,7 +241,7 @@ export class ModProject {
      * validate.ts for how membership is decided.
      *
      * NO `baseId`, and every level. The mod is the only pack that matters here -
-     * `core` is passed in purely so its records exist to resolve against - and
+     * the base packs supply records to resolve against - and
      * the author is sitting in front of the draft, which is where the `hint`
      * level earns its keep. The loader filters to `warn` for the opposite
      * reason. */
@@ -285,7 +280,7 @@ export class ModProject {
       });
     }
 
-    if (core === undefined) {
+    if (basePacks.length === 0) {
       findings.unshift({
         level: "hint",
         file: "(project)",

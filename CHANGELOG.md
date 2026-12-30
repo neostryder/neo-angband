@@ -48,11 +48,17 @@ still calls itself.
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Modding-API] `ModProject.build()` now also accepts a readonly array of loaded packs, such as `build([core, dependency])`, and composes them as distinct packs. Callers supply Core and declared dependencies. Record ownership is preserved, missing dependencies are reported as before, and existing `build()` and single-pack calls remain valid.
+
 ### Fixed
 
 - [Visible] [Compatibility] **The SDK checker accepts valid data-only mods, including the starter from ModForge's first tutorial.** It validates the original manifest with its schema envelope and reports unsupported schema versions instead of silently skipping them.
 - [Visible] [Balance] **Cuts no longer keep characters with the Rock flag resting indefinitely.** Their cuts do not heal during complete rest, so rest ignores them, including with mod-configured rest effects. Poison and other conditions still count, as in upstream Angband.
 - [Visible] [Save-Compat] **Timers for inactive item curses now stay at zero.** Old saves with negative curse timers load with those timers reset to zero. Active curses keep their timing and strength, as in upstream Angband.
+- [Visible] [Compatibility] **When a store restocks, it now picks which items to remove in the same order as native Angband, given the same random choices.** (neostryder/neo-angband#525)
+- [Visible] [Compatibility] **Starting equipment quantities are now rolled in the same order as in Angband, so a new character can start with different quantities than before from the same seed.** (neostryder/neo-angband#526)
 
 ## [1.23.0-beta.9] - 2026-12-30
 
@@ -61,8 +67,6 @@ still calls itself.
 - [Visible] Choosing a mod's new character or confirming its activation now asks for and starts that mod, even when both Borg and Squire are installed, and the new character uses that mod's birth presenter when it is eligible.
 - [Visible] [Compatibility] **Digging now uses the weapon already in your hand when a tool in your pack would dig equally well.**
 - [Visible] [Compatibility] **Artifacts that have their own activation message now show it when you activate them.**
-- [Visible] [Compatibility] **When a store restocks, it now picks which items to remove in the same order as native Angband, given the same random choices.** (neostryder/neo-angband#525)
-- [Visible] [Compatibility] **Starting equipment quantities are now rolled in the same order as in Angband, so a new character can start with different quantities than before from the same seed.** (neostryder/neo-angband#526)
 
 ## [1.23.0-beta.8] - 2026-12-30
 

@@ -170,6 +170,25 @@ describe("building against the base game", () => {
     expect(build.findings[0]?.message).toContain("requires missing pack core");
   });
 
+  it("patches a wolf from another pack", () => {
+    const { dependencies, ...manifest } = MANIFEST;
+    const wolf = draftRecord("monster", { name: "mod wolf", base: "canine", depth: 5 }, coreRecords).record;
+    const wolves = modProject({ ...manifest, id: "wolves", dependencies })
+      .add("monster", wolf)
+      .toPack();
+    const project = modProject({ ...MANIFEST, dependencies: { ...MANIFEST.dependencies, wolves: "^1.0.0" } })
+      .patchFields("monster", "wolves:mod-wolf", [{ op: "set", path: "hit-points", value: 35 }]);
+
+    const build = project.build([corePack(), wolves] as const);
+    expect(build.ok).toBe(true);
+    expect(build.problems).toEqual([]);
+    const composedWolf = build.composed?.["monster"]?.find((record) => (record as JsonRecord).name === "mod wolf");
+    expect(composedWolf).toMatchObject({
+      name: "mod wolf", "hit-points": 35, $from: { owner: "wolves", modifiedBy: ["sludge"] },
+    });
+    expect(wolves.files["monster"]?.records).toEqual([wolf]);
+  });
+
   it("says so when it was built with no base game to resolve against", () => {
     const solo = { ...MANIFEST, id: "solo", dependencies: undefined };
     const build = modProject({ ...solo, dependencies: {} })
