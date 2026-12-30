@@ -48,6 +48,8 @@ still calls itself.
 
 ## [Unreleased]
 
+## [1.23.0-beta.8] - 2026-12-30
+
 ### Added
 
 - [Visible] [Modding-API] **Mods can ask for a player's offer during a store transaction.** Store negotiation API 2.10.0 lets a mod request an offer through a Core prompt while a store transaction is active, with a remembered offer as an optional suggestion. Core controls the prompt and checks funds, quantity, and ownership before committing the transaction. Mods supply the bargaining rules.
