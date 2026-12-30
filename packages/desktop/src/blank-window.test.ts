@@ -46,6 +46,15 @@ function handler(event: string): string {
 }
 
 describe("--lab-hidden", () => {
+  it("Assert save restore precedes opening the Chromium session", () => {
+    const start = CODE.indexOf("async function start()");
+    const restore = CODE.indexOf("await applyRestorePoints()", start);
+    const session = CODE.indexOf("session.defaultSession", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(restore).toBeGreaterThan(start);
+    expect(session).toBeGreaterThan(restore);
+  });
+
   it("BrowserWindow / second-instance / before-input-event", () => {
     expect(CODE).toMatch(/hiddenLab = hiddenLabLaunch\(process\.argv\)/u);
     expect(CODE).toMatch(/hiddenLab \? \{ show: false, focusable: false, skipTaskbar: true \}/u);

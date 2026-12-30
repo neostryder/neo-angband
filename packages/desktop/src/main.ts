@@ -2228,19 +2228,12 @@ async function start(): Promise<void> {
    * commands that have no renderer route are handled in createWindow's
    * before-input-event listener. */
   Menu.setApplicationMenu(null);
-  if (hiddenLab) {
-    if (process.platform === "darwin") app.setActivationPolicy("accessory");
-    session.defaultSession.on("will-download", (event) => event.preventDefault());
-  }
+  if (hiddenLab && process.platform === "darwin") app.setActivationPolicy("accessory");
 
   /* A lab build may send the lab account's GitHub login to api.github.com, so
    * that mod checks do not share the anonymous hourly limit; see
    * lab-github-auth.ts. A player build holds no token and registers no hook. */
-  if (takeLabGithubToken(process.env, labShell())) {
-    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["https://api.github.com/*"] }, (details, callback) => {
-      callback({ requestHeaders: withLabGithubAuth(details.url, details.requestHeaders, details.method) });
-    });
-  }
+  const labGithubAuth = takeLabGithubToken(process.env, labShell());
 
   /* One playing instance per install, taken AFTER the early-exit commands so that
    * `-l` and the usage text still work while the game is running (upstream's
@@ -2303,6 +2296,15 @@ async function start(): Promise<void> {
   /* Restore points (#330), before anything below can change stored data and before
    * any window opens the storage. Never allowed to stop the launch. */
   await applyRestorePoints();
+
+  if (hiddenLab) {
+    session.defaultSession.on("will-download", (event) => event.preventDefault());
+  }
+  if (labGithubAuth) {
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["https://api.github.com/*"] }, (details, callback) => {
+      callback({ requestHeaders: withLabGithubAuth(details.url, details.requestHeaders, details.method) });
+    });
+  }
 
   // Ensure the user mods directory exists so the folder is discoverable.
   try {
