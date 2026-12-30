@@ -278,7 +278,8 @@ describe("shop-buy / shop-sell / shop-exit reach a real handler (docs/PLANNED.md
 
   it("commits the active quote after a quantity change and a counter", async () => {
     const { game, state, general, messages } = townOnGeneralStore(4300);
-    const index = general.stock.findIndex((obj) => obj.tval === TV.FOOD);
+    const index = general.stock.findIndex((obj) => obj.kind.name === "& Ration~ of Food");
+    expect(index).toBeGreaterThanOrEqual(0);
     const obj = general.stock[index]!;
     const gold = state.actor.player.au;
     const food = foodCount(state);

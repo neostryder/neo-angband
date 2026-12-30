@@ -61,6 +61,8 @@ still calls itself.
 - [Visible] Choosing a mod's new character or confirming its activation now asks for and starts that mod, even when both Borg and Squire are installed, and the new character uses that mod's birth presenter when it is eligible.
 - [Visible] [Compatibility] **Digging now uses the weapon already in your hand when a tool in your pack would dig equally well.**
 - [Visible] [Compatibility] **Artifacts that have their own activation message now show it when you activate them.**
+- [Visible] [Compatibility] **When a store restocks, it now picks which items to remove in the same order as native Angband, given the same random choices.** (neostryder/neo-angband#525)
+- [Visible] [Compatibility] **Starting equipment quantities are now rolled in the same order as in Angband, so a new character can start with different quantities than before from the same seed.** (neostryder/neo-angband#526)
 
 ## [1.23.0-beta.8] - 2026-12-30
 
