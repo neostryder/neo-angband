@@ -36,7 +36,7 @@ import {
 import { NodeRawFs } from "@rpgm-tools/neo-angband-cli/host-node";
 import { loadOrderFormat } from "@rpgm-tools/neo-angband-mod-sdk";
 import { LAUNCH_MODULES } from "./modules.js";
-import { labShell, rendererQuery } from "./launch-query.js";
+import { hiddenLabLaunch, labShell, rendererQuery } from "./launch-query.js";
 import { takeLabGithubToken, withLabGithubAuth } from "./lab-github-auth.js";
 import {
   BACKUP_CHANNEL,
@@ -136,6 +136,7 @@ function findWebRoot(): string {
 }
 
 const WEB_ROOT = findWebRoot();
+const hiddenLab = hiddenLabLaunch(process.argv);
 
 /**
  * Set BEFORE the first app.getPath("userData"), which derives from it and then
@@ -616,6 +617,11 @@ function installHostBridge(dirs: Readonly<Partial<Record<HostDir, string>>>): vo
 }
 
 async function showGameMessageBox(parentOrOptions: BrowserWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  if (hiddenLab) {
+    const message = options ?? parentOrOptions as Electron.MessageBoxOptions;
+    mainLog(message.type === "error" ? "error" : "warn", "dialog", message.message, message.detail);
+    return { response: -1, checkboxChecked: false };
+  }
   const existing = parentOrOptions instanceof BrowserWindow ? parentOrOptions : BrowserWindow.getAllWindows().find((window) => window.isVisible());
   // Startup errors can precede the game page, but still need a visible owner.
   const win = existing ?? new BrowserWindow({ title: "Neo Angband", width: 640, height: 360, backgroundColor: "#0b0b0b", webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -633,7 +639,7 @@ async function confirmAction(sender: Electron.WebContents, message: string, acce
   return allowed && !sender.isDestroyed();
 }
 
-const desktopAuthority = createDesktopAuthority({ ...createDesktopConsentStore(USER_BASE), autoApprove: labShell() });
+const desktopAuthority = createDesktopAuthority({ ...createDesktopConsentStore(USER_BASE), autoApprove: labShell() && !hiddenLab });
 
 function installAuthorityChannel(): void {
   const watched = new Set<number>();
@@ -713,6 +719,7 @@ function installBackupChannel(): void {
     authority: desktopAuthority,
     userBase: USER_BASE,
     choose: async (entry, owner) => {
+      if (hiddenLab) return null;
       const win = BrowserWindow.getAllWindows().find((window) => window.webContents.id === owner);
       if (!win) return null;
       if (win.isMinimized()) win.restore();
@@ -748,7 +755,7 @@ function installBackupChannel(): void {
 function installThrottleChannel(): void {
   ipcMain.on(THROTTLE_CHANNEL, (event, active: unknown) => {
     if (typeof active !== "boolean") return;
-    event.sender.setBackgroundThrottling(!active);
+    event.sender.setBackgroundThrottling(!hiddenLab && !active);
   });
 }
 
@@ -1892,11 +1899,13 @@ async function createWindow(): Promise<void> {
   );
   const win = new BrowserWindow({
     ...placement,
+    ...(hiddenLab ? { show: false, focusable: false, skipTaskbar: true } : {}),
     backgroundColor: "#0b0b0b",
     /* Restored, as main-sdl.c restores its own `Fullscreen` (L4694, L5905): a
      * player who chose fullscreen chose it for the game, not for one session. */
-    fullscreen: startState.fullscreen,
+    fullscreen: !hiddenLab && startState.fullscreen,
     webPreferences: {
+      ...(hiddenLab ? { backgroundThrottling: false, devTools: false, disableDialogs: true } : {}),
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -1913,7 +1922,7 @@ async function createWindow(): Promise<void> {
    * MEASURED, Electron reports isMaximized() false for a full-screen window, so
    * the two are never both saved and there is nothing to layer.
    */
-  if (startState.maximized && !startState.fullscreen) win.maximize();
+  if (!hiddenLab && startState.maximized && !startState.fullscreen) win.maximize();
 
   /* Fullscreen, and BORDERLESS with it: Electron's own full-screen state drops the
    * frame and title bar, and the menu bar goes with it, so the terminal grid gets
@@ -1937,7 +1946,7 @@ async function createWindow(): Promise<void> {
       !input.shift
     ) {
       event.preventDefault();
-      win.setFullScreen(!win.isFullScreen());
+      if (!hiddenLab) win.setFullScreen(!win.isFullScreen());
       return;
     }
 
@@ -1953,7 +1962,7 @@ async function createWindow(): Promise<void> {
         (input.meta && input.alt && !input.control && !input.shift));
     if (devTools) {
       event.preventDefault();
-      win.webContents.toggleDevTools();
+      if (!hiddenLab) win.webContents.toggleDevTools();
       return;
     }
     const command = input.meta || input.control;
@@ -2002,6 +2011,7 @@ async function createWindow(): Promise<void> {
       : null;
 
   const save = (): void => {
+    if (hiddenLab) return;
     writeWindowState(userDir, { fullscreen, maximized, width, height, position });
   };
 
@@ -2162,6 +2172,47 @@ async function createWindow(): Promise<void> {
     });
   });
 
+  if (hiddenLab) {
+    let cancelTimeout = () => {};
+    let detached = false;
+    const fail = (reason: string): void => {
+      if (win.isDestroyed()) return;
+      mainLog("error", "Page.setInterceptFileChooserDialog", reason);
+      app.exit(1);
+    };
+    try {
+      // Give the debugger a committed document without running game scripts before chooser cancellation.
+      await win.loadURL("about:blank");
+      if (win.isDestroyed()) return;
+      const debuggerSession = win.webContents.debugger;
+      const detach = new Promise<void>((resolve) => {
+        debuggerSession.once("detach", (_event, reason) => {
+          detached = true;
+          resolve();
+          // Target closure can arrive before the window finishes tearing down.
+          if (reason === "target closed") setImmediate(() => fail(reason));
+          else fail(reason);
+        });
+      });
+      debuggerSession.attach();
+      if (detached) return;
+      await Promise.race([
+        detach,
+        debuggerSession.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true }),
+        new Promise((_resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("File chooser cancellation timed out.")), 5000);
+          cancelTimeout = () => clearTimeout(timeout);
+        }),
+      ]);
+      if (detached || win.isDestroyed()) return;
+    } catch (err) {
+      if (!detached) fail(err instanceof Error ? err.message : String(err));
+      return;
+    } finally {
+      cancelTimeout();
+    }
+  }
+
   await win.loadURL(`${APP_ORIGIN}/${rendererQuery(process.argv)}`);
 }
 
@@ -2177,6 +2228,10 @@ async function start(): Promise<void> {
    * commands that have no renderer route are handled in createWindow's
    * before-input-event listener. */
   Menu.setApplicationMenu(null);
+  if (hiddenLab) {
+    if (process.platform === "darwin") app.setActivationPolicy("accessory");
+    session.defaultSession.on("will-download", (event) => event.preventDefault());
+  }
 
   /* A lab build may send the lab account's GitHub login to api.github.com, so
    * that mod checks do not share the anonymous hourly limit; see
@@ -2199,7 +2254,8 @@ async function start(): Promise<void> {
     app.quit();
     return;
   }
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
+    if (hiddenLab || hiddenLabLaunch(argv)) return;
     const [win] = BrowserWindow.getAllWindows();
     if (!win) return;
     if (win.isMinimized()) win.restore();
@@ -2287,7 +2343,7 @@ async function start(): Promise<void> {
   await createWindow();
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+    if (!hiddenLab && BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
 }
 

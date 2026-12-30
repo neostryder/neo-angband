@@ -530,8 +530,8 @@ describe("createWindow's window-state wiring", () => {
     expect(body).toMatch(/on\("maximize",\s*\(\)\s*=>\s*\{\s*if \(fullscreen\) return;/);
   });
 
-  it("restores maximised at startup, and not on top of fullscreen", () => {
-    expect(body).toContain("if (startState.maximized && !startState.fullscreen) win.maximize()");
+  it("restores maximised at startup only for visible, windowed launches", () => {
+    expect(body).toContain("if (!hiddenLab && startState.maximized && !startState.fullscreen) win.maximize()");
   });
 
   it("tracks the NORMAL bounds, so un-maximising goes back where it was", () => {

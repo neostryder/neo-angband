@@ -142,6 +142,7 @@ export function pickZipFile(): Promise<{ name: string; bytes: Uint8Array } | nul
     input.type = "file";
     input.accept = ".zip,application/zip";
     input.style.display = "none";
+    input.addEventListener("cancel", () => done(null));
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) {

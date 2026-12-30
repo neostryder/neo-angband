@@ -24,11 +24,11 @@ keep it faithful. Read it once before your first change.
 ## Prerequisites
 
 - **Node** `>=26`, the floor in the root and in the three published packages (core, content, and mod-sdk). The `.nvmrc` pins `26`, so use it if you run `nvm`, and CI and the mod repositories run 26 to match.
-- **pnpm** `12.3.4`, the version in the root `package.json` `packageManager` field. Install it with **`npm install -g @pnpm/exe`** and let that field choose the version: pnpm reads it on every run when `manage-package-manager-versions` is enabled, which is the default, so you never track this number by hand.
+- **pnpm** `12.31.0`, the version in the root `package.json` `packageManager` field. Install it with **`npm install -g @pnpm/exe`** and let that field choose the version: pnpm reads it on every run when `manage-package-manager-versions` is enabled, which is the default, so you never track this number by hand.
 
   `corepack enable pnpm` no longer works. Corepack was removed from Node in 25, so the pinned 26 does not have it, and instructions elsewhere that still recommend it were written before the removal.
 
-  `pnpm self-update` cannot take a pnpm 10 install to 12. pnpm 10 fetches its own binary from `@pnpm/win-x64`, which stopped publishing at `11.26.0`, while 12.x ships as `@pnpm/exe`, so the attempt fails with `No matching version found for @pnpm/win-x64@12.3.4`. An earlier failure of the same kind can also leave a half-written copy under `<pnpm home>/.tools` that reports `Failed to switch pnpm to v<version> ... pnpm CLI is missing` on every command afterwards; deleting that `.tools` directory clears it. `npx pnpm@12.3.4 <cmd>` works in a pinch without installing anything.
+  `pnpm self-update` cannot take a pnpm 10 install to 12. pnpm 10 fetches its own binary from `@pnpm/win-x64`, which stopped publishing at `11.26.0`, while 12.x ships as `@pnpm/exe`, so the attempt fails with `No matching version found for @pnpm/win-x64@12.3.4`. An earlier failure of the same kind can also leave a half-written copy under `<pnpm home>/.tools` that reports `Failed to switch pnpm to v<version> ... pnpm CLI is missing` on every command afterwards; deleting that `.tools` directory clears it. `npx pnpm@12.31.0 <cmd>` works in a pinch without installing anything.
 
 This is a pnpm workspace (`pnpm-workspace.yaml`); all packages live under
 `packages/`.

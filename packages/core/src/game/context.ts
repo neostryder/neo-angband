@@ -758,6 +758,7 @@ export interface GameState {
    * cost into the step because the command provider is injected.
    */
   autoPickup?: (state: GameState) => number;
+  requestSeeFloor?: () => void;
   /**
    * Runs after the player steps onto a new grid (move_player's trap /
    * terrain consequences). Installed by installTraps (game/trap.ts).

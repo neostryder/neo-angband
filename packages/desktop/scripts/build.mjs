@@ -16,6 +16,8 @@
  */
 
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as path from "node:path";
 
@@ -48,3 +50,9 @@ await build({
   entryPoints: [path.join(root, "src", "preload.ts")],
   outfile: path.join(root, "dist", "preload.cjs"),
 });
+
+const main = await readFile(path.join(root, "dist", "main.cjs"));
+await writeFile(path.join(root, "dist", "lab-build.json"), JSON.stringify({
+  hidden: process.env.NEO_ANGBAND_LAB_BUILD === "1",
+  mainSha256: createHash("sha256").update(main).digest("hex"),
+}));

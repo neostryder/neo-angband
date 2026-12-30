@@ -213,6 +213,7 @@ export function pickTextFile(
     input.type = "file";
     input.accept = accept;
     input.style.display = "none";
+    input.addEventListener("cancel", () => done(null));
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) {

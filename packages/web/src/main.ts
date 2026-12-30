@@ -8579,8 +8579,8 @@ async function pickupCmd(): Promise<void> {
  * is returned so advance() can open it after this turn's messages are paged.
  */
 let pendingFloorPile: GameObject[] | null = null;
-/** Set before a hold turn so advance() runs the floor look (do_cmd_hold). */
 let seeFloorRequested = false;
+state.requestSeeFloor = () => { seeFloorRequested = true; };
 
 function seeFloorItems(): void {
   const grid = state.actor.grid;
@@ -8945,7 +8945,6 @@ async function runDirCmd(): Promise<void> {
  * (cmd-cave.c L1610) then looks at the floor, so request the see-floor pass. */
 function holdCmd(): void {
   commandBuffer.push({ code: "hold" });
-  seeFloorRequested = true;
   advance();
 }
 
@@ -11571,8 +11570,6 @@ function advance(): void {
   const preLen = msgPending;
   const beforeX = state.actor.grid.x;
   const beforeY = state.actor.grid.y;
-  const seeFloorReq = seeFloorRequested; // do_cmd_hold requested a floor look
-  seeFloorRequested = false;
   // Clear the top message line when the player commits a turn-taking command,
   // mirroring C erasing row 0 on the next command (ui-input.c prt("",0,0) in
   // textui_get_rep_dir L1586 + msg_flag=false in textui_get_command L1893). Any
@@ -11614,6 +11611,7 @@ function advance(): void {
   try {
     status = runGameLoop(state, registry);
   } catch (e) {
+    seeFloorRequested = false;
     taintSession({
       id: null,
       hook: "taking a turn",
@@ -11630,6 +11628,8 @@ function advance(): void {
     }
     return;
   }
+  const seeFloorReq = seeFloorRequested;
+  seeFloorRequested = false;
   // The turn is fully resolved (state already reflects every hit and death
   // the projection caused) before any of this runs, so the animation plays
   // as a REPLAY of the geometry rather than upstream's live frame-by-frame

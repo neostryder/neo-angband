@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { labShell, rendererQuery, SAFE_MODE_SWITCH } from "./launch-query";
+import { hiddenLabLaunch, labShell, rendererQuery, SAFE_MODE_SWITCH } from "./launch-query";
+
+describe("hiddenLabLaunch", () => {
+  it.each([
+    [["--lab-hidden"], true, true],
+    [["--lab-hidden"], false, false],
+    [[], true, false],
+    [["--lab-hidden=false"], true, false],
+    [["--lab-hidden-extra"], true, false],
+  ] as const)("%j (lab=%s) => %s", (argv, lab, expected) => {
+    expect(hiddenLabLaunch(argv, lab)).toBe(expected);
+  });
+
+  it("--lab-hidden + rendererQuery", () => {
+    expect(hiddenLabLaunch(["--lab-hidden"])).toBe(false);
+    expect(rendererQuery(["--lab-hidden", "--lab-seed=7"], {}, true)).toBe("?seed=7");
+  });
+});
 
 describe("rendererQuery", () => {
   it("is empty for an ordinary launch", () => {

@@ -11,7 +11,7 @@ import {
   processWorld,
   runGameLoop,
 } from "./loop.js";
-import { makePlayer, makeState } from "./harness.js";
+import { featureReg, makePlayer, makeState } from "./harness.js";
 import { installRunning } from "./player-path.js";
 import type { GameState, InterruptResponse } from "./context.js";
 
@@ -42,6 +42,19 @@ describe("player_adjust_*_precise", () => {
 });
 
 describe("runGameLoop", () => {
+  it("requests the floor check when a controller holds on a shop", () => {
+    const at = loc(15, 10);
+    const state = makeState({ playerGrid: at, commands: [{ code: "hold" }] });
+    state.chunk.setFeat(at, featureReg.byCodeName("STORE_GENERAL").fidx);
+    state.actor.energy = state.z.moveEnergy;
+    let requested = 0;
+    state.requestSeeFloor = () => { requested += 1; };
+
+    expect(runGameLoop(state, createDefaultRegistry())).toBe(LOOP_STATUS.INPUT);
+    expect(requested).toBe(1);
+    expect(state.turn).toBe(0);
+  });
+
   it("a normal-speed walk advances the game turn by 10 and returns for input", () => {
     const state = makeState({
       playerGrid: loc(15, 10),

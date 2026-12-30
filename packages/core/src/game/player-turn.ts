@@ -880,6 +880,7 @@ export function holdAction(state: GameState, _cmd: PlayerCommand): number {
      * pickup_always option did nothing at all for a player who stood still on a
      * pile: only walkAction (:597) ran the hook. */
     state.autoPickup?.(state);
+    state.requestSeeFloor?.();
 
     /* disturb(player) on entering a store (cmd-cave.c:1599). Opening the shop
      * screen is the host's (enterStoreModal, web/src/main.ts), but cancelling a

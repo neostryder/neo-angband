@@ -88,7 +88,9 @@ describe("the config is one electron-builder will accept", () => {
    */
   const scheme = JSON.parse(
     readFileSync(
-      createRequire(import.meta.url).resolve("app-builder-lib/scheme.json"),
+      createRequire(
+        createRequire(import.meta.url).resolve("electron-builder/package.json"),
+      ).resolve("app-builder-lib/scheme.json"),
       "utf8",
     ),
   ) as {

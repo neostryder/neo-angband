@@ -147,17 +147,22 @@ describe("hold picks up, rest does not (cmd-cave.c:1580 vs :1615)", () => {
   it("a hold turn runs do_autopickup", () => {
     const state = makeState({ playerGrid: HERE });
     const picked = vi.fn(() => 0);
+    const floor = vi.fn();
     state.autoPickup = picked;
+    state.requestSeeFloor = floor;
 
     holdAction(state, { code: "hold" });
 
     expect(picked).toHaveBeenCalledOnce();
+    expect(floor).toHaveBeenCalledOnce();
   });
 
   it("a REST turn does not, even though the host pushes code 'hold'", () => {
     const state = makeState({ playerGrid: HERE });
     const picked = vi.fn(() => 0);
+    const floor = vi.fn();
     state.autoPickup = picked;
+    state.requestSeeFloor = floor;
     /* Exactly what the host's rest loop does: state.resting set for the whole
      * rest, and each turn driven by a `hold` command. */
     state.resting = { count: 50, turnsRested: 0 };
@@ -168,6 +173,7 @@ describe("hold picks up, rest does not (cmd-cave.c:1580 vs :1615)", () => {
       picked,
       "a rest looted the floor under the player - the code is not the discriminator",
     ).not.toHaveBeenCalled();
+    expect(floor).not.toHaveBeenCalled();
   });
 
   it("a rest is not cancelled by standing on a shop", () => {

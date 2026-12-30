@@ -13,6 +13,7 @@
 
 import { agentQuery } from "./agent-mode.js";
 
+export const LAB_HIDDEN_SWITCH = "--lab-hidden";
 export const SAFE_MODE_SWITCH = "--safe-mode";
 /** `--lab-trust=qol,squire`: lab builds only, see the web package's lab-trust.ts. */
 export const LAB_TRUST_SWITCH = "--lab-trust=";
@@ -26,6 +27,10 @@ declare const __NEO_LAB_BUILD__: boolean | undefined;
 /** True only when this shell was bundled with `NEO_ANGBAND_LAB_BUILD=1`. */
 export function labShell(): boolean {
   return typeof __NEO_LAB_BUILD__ === "boolean" && __NEO_LAB_BUILD__;
+}
+
+export function hiddenLabLaunch(argv: readonly string[], lab: boolean = labShell()): boolean {
+  return lab && argv.includes(LAB_HIDDEN_SWITCH);
 }
 
 /** `?agent=<id>&safe=1&log=<level>&labtrust=<ids>&seed=<n>`, any part, or `""` for an ordinary launch. */

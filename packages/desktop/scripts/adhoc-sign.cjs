@@ -32,15 +32,17 @@
  * Gatekeeper, and does not change what a user has to click - see the macOS
  * section of docs/INSTALL.md for that.
  *
- * IT NEVER FAILS THE BUILD. A signing problem should not cost the Windows and
+ * A signing problem should not cost the Windows and
  * Linux artifacts of a release, and an unsigned bundle is still what was shipped
  * before this existed. It logs loudly instead.
  */
 
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
+const labMarker = require("./lab-marker.cjs");
 
 exports.default = async function afterPack(context) {
+  await labMarker(context);
   if (context.electronPlatformName !== "darwin") return;
   /* Cross-building a Mac app from another OS is possible and `codesign` is not,
    * so this is a no-op there rather than an error. */

@@ -40,8 +40,6 @@
  *   5. every declared payload file is still served, at the tag, with CORS open;
  *   6. and the qol plugin, DOWNLOADED, still does what it says.
  *
- * WHAT A GREEN RUN COVERS. A green canary means each mod on the registry list still serves, at its tag, what the game expects to install; it does not tell you whether any mod works. The canary reads the registry and each manifest, then checks that the repository describes an installable mod, that the manifest id matches, that the engine range admits this build, that a mod shipping code declares an api range this host admits (apiRangeVerdict), and that every declared payload file is served with CORS open. It loads no mod code and runs no gameplay. The qol check, the one that downloaded and ran a plugin, is skipped until it is rewritten against the API 2 host, so item 6 above does not currently run. Permissions and consent, Worker isolation, controllers, events, saves, and a mod's behavior in play are covered by the unit tests in this package, the headless mod runner, and lab runs with the mods installed.
- *
  * OFF BY DEFAULT, and deliberately not part of `pnpm test`. It needs the network and
  * GitHub, and a PR must not go red because a CDN hiccupped - a check that cries wolf
  * gets ignored, and this one has to be believed. It runs on a schedule in its own
@@ -52,19 +50,22 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { unzipSync } from "fflate";
-import { afterAll, describe, expect, it } from "vitest";
-import { composeModHooks, ENGINE_VERSION, OptionState } from "@rpgm-tools/neo-angband-core";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { composeModHooks, createModRegistryHost, ENGINE_VERSION, OptionState } from "@rpgm-tools/neo-angband-core";
 import type { GameState } from "@rpgm-tools/neo-angband-core";
-import { apiRangeVerdict, satisfies } from "@rpgm-tools/neo-angband-mod-sdk";
+import { apiRangeVerdict, CapabilitySet, MOD_API2_VERSION, satisfies, validateManifest } from "@rpgm-tools/neo-angband-mod-sdk";
+import type { Api2ModDefinition, PackManifest } from "@rpgm-tools/neo-angband-mod-sdk";
 import { rawUrl } from "./mod-registry";
 import { defaultChannel } from "./update";
 import { DEFAULT_REGISTRY_URL, parseRegistry } from "./mod-curated";
 import { discoverMod, type DiscoverEnv, type DiscoveredMod } from "./mod-discover";
-import { MOD_API_VERSION, type ModPlugin } from "./mod-plugin";
+import { api2Plugin, checkApi2Definition } from "./mod-api2-shim";
 import { modPluginContext } from "./mod-context";
 import { coreUsage, setCoreUsageRecording } from "./mod-core-usage";
 import { modPrefs } from "./mod-prefs";
+import { resolveModRules } from "./mod-store";
 import { notifyOptionsChanged, optionsFingerprint } from "./options";
 
 const ON = process.env["MOD_CANARY"] === "1";
@@ -205,24 +206,26 @@ function unwrapManifest(parsed: Record<string, unknown>): Record<string, unknown
     : parsed;
 }
 
-async function manifestOf(mod: DiscoveredMod): Promise<Record<string, unknown>> {
+async function manifestDocumentOf(mod: DiscoveredMod): Promise<Record<string, unknown>> {
   const files = mod.payload.filter((p) => p.kind === "file");
   const plain = files.find((f) => f.path.toLowerCase() === "manifest.json");
   if (plain) {
     const { bytes } = await get(rawUrl(mod.repo, mod.tag, plain.path));
-    return unwrapManifest(JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>);
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   }
   for (const archive of mod.payload.filter((p) => p.kind === "archive")) {
     const { bytes } = await get(rawUrl(mod.repo, mod.tag, archive.path));
     const entries = unzipSync(bytes);
     const key = Object.keys(entries).find((k) => k.toLowerCase() === "manifest.json");
     if (key) {
-      return unwrapManifest(
-        JSON.parse(new TextDecoder().decode(entries[key])) as Record<string, unknown>,
-      );
+      return JSON.parse(new TextDecoder().decode(entries[key])) as Record<string, unknown>;
     }
   }
   throw new Error(`${mod.id}: nothing in this payload contains a manifest.json`);
+}
+
+async function manifestOf(mod: DiscoveredMod): Promise<Record<string, unknown>> {
+  return unwrapManifest(await manifestDocumentOf(mod));
 }
 
 describe.skipIf(!ON)("the curated mods still serve what this build needs", () => {
@@ -351,115 +354,137 @@ describe.skipIf(ON)("the canary is off by default", () => {
   });
 });
 
-/**
- * The DOWNLOADED qol plugin, driven through the host's own chain.
- *
- * Everything above checks that the mods can still be fetched and would still load.
- * This checks that the bytes still DO something - and it is the only test anywhere
- * that runs the plugin a player actually receives rather than a local build of it or
- * a fixture shaped like one.
- *
- * The chain is the host's, function for function, in the host's order:
- *
- *   plugin.js downloaded -> evaluated as a module (mod-code.ts does this with a
- *   blob URL; node has no blob URL, so a data: URL, which is the same dynamic
- *   import of the same source text)
- *     -> modPluginContext(...)              the context main.ts builds
- *     -> plugin.hooks(ctx)                  WITHOUT state, as the host calls it
- *     -> composeModHooks([...])             core's fold
- *     -> notifyOptionsChanged(state, before) what the '=' screen calls on close
- *     -> plugin.register(host, ctx)         with newCharacter, as main.ts calls it
- *
- * WHY IT IS WORTH THE NETWORK. Every link in that chain has its own unit test and all
- * of them passed while the capture half was reading `ctx.state.options` - a property
- * the host never puts on a hooks() context. The feature was dead and three green
- * suites said otherwise. Only running the whole chain finds that.
- */
+function optionSessions(
+  definition: Api2ModDefinition,
+  manifest: PackManifest,
+  flags: Record<string, boolean>,
+) {
+  const store = new Map<string, string>();
+  const prefs = modPrefs(manifest.id, {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => void store.set(k, v),
+    removeItem: (k) => void store.delete(k),
+  });
+  const capabilities = CapabilitySet.fromManifest(manifest);
+  const plugin = api2Plugin(definition, () => ({
+    grants: capabilities,
+    tier: "first-party",
+    execution: "in-process",
+  }));
+  const log = vi.fn<(message: string) => void>();
+
+  return {
+    prefs,
+    stop: () => plugin.uninstall?.(),
+    async open(options: OptionState, newCharacter: boolean): Promise<GameState> {
+      plugin.uninstall?.();
+      const hooks = plugin.hooks?.(modPluginContext(manifest.id, flags, undefined, {}, { capabilities }));
+      const state = { options, modHooks: composeModHooks([hooks ?? {}]) } as GameState;
+      const ctx = modPluginContext(manifest.id, flags, state, {}, { capabilities, prefs, newCharacter });
+      const register = plugin.register;
+      expect(register).toBeTypeOf("function");
+      register?.(createModRegistryHost({ state }, capabilities), { ...ctx, log });
+      await setImmediate();
+      expect(log.mock.calls.filter(([message]) => message.startsWith("start failed:"))).toEqual([]);
+      return state;
+    },
+  };
+}
+
+it.skipIf(!ON)("optionsChanged", async () => {
+  const optionsChanged = vi.fn();
+  const start = vi.fn<NonNullable<Api2ModDefinition["start"]>>();
+  const sessions = optionSessions({
+    api: MOD_API2_VERSION,
+    hooks: () => ({ optionsChanged }),
+    start,
+  }, {
+    id: "options-canary",
+    name: "options-canary",
+    version: "1.0.0",
+    shape: "plugin",
+    capabilities: ["engine:access"],
+  }, {});
+  try {
+    const options = new OptionState();
+    const state = await sessions.open(options, true);
+    const before = optionsFingerprint(state);
+    notifyOptionsChanged(state, before);
+    expect(optionsChanged).not.toHaveBeenCalled();
+
+    options.set("use_sound", true);
+    notifyOptionsChanged(state, before);
+    expect(optionsChanged).toHaveBeenCalledExactlyOnceWith(options.snapshot());
+    expect(start.mock.calls[0]?.[0].meta.newCharacter).toBe(true);
+    expect(start.mock.calls[0]?.[0].engine?.state).toBe(state);
+
+    expect(await start.mock.calls[0]?.[0].store.prefs.set(8)).toMatchObject({ ok: true });
+    await sessions.open(OptionState.restore(options.snapshot()), false);
+    expect(start.mock.calls[1]?.[0].meta.newCharacter).toBe(false);
+    expect(await start.mock.calls[1]?.[0].store.prefs.get()).toMatchObject({ ok: true, value: 8 });
+  } finally {
+    sessions.stop();
+  }
+});
+
+async function checkQolOptions(bytes: Uint8Array, manifest: PackManifest): Promise<void> {
+  const loaded = (await import(
+    /* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(bytes).toString("base64")}`
+  )) as { default: Api2ModDefinition };
+  expect(checkApi2Definition(loaded.default)).toBeNull();
+  const flags = resolveModRules((manifest.rules ?? []).map((rule) => ({ rule })), {});
+  expect(flags["qol.rememberSettings"]).toBe(true);
+  expect(flags["qol.rememberCheats"]).toBe(false);
+  expect(manifest.capabilities).toContain("engine:access");
+
+  const sessions = optionSessions(loaded.default, manifest, flags);
+  try {
+    const first = new OptionState();
+    const state = await sessions.open(first, true);
+    expect(state.modHooks?.optionsChanged, "the mod listens for option changes").toBeTypeOf("function");
+
+    const before = optionsFingerprint(state);
+    first.set("use_sound", true);
+    first.hitpointWarn = 8;
+    first.set("cheat_live", true);
+    expect(first.get("score_live")).toBe(true);
+    notifyOptionsChanged(state, before);
+    await setImmediate();
+    expect(sessions.prefs.get(), "the mod wrote its preferences").not.toBeNull();
+
+    const second = new OptionState();
+    expect(second.get("use_sound")).toBe(false);
+    await sessions.open(second, true);
+    expect(second.get("use_sound"), "the setting carried over").toBe(true);
+    expect(second.hitpointWarn).toBe(8);
+    expect(second.get("cheat_live"), "cheats are not inherited by default").toBe(false);
+    expect(second.get("score_live")).toBe(false);
+
+    const saved = new OptionState();
+    saved.hitpointWarn = 4;
+    const snapshot = saved.snapshot();
+    const restored = OptionState.restore(snapshot);
+    await sessions.open(restored, false);
+    expect(restored.snapshot()).toEqual(snapshot);
+  } finally {
+    sessions.stop();
+  }
+}
+
 describe.skipIf(!ON)("the qol mod, downloaded and actually run", () => {
-  /* SKIPPED: this drives a mod API 1 plugin (`hooks(ctx)` and `register(host, ctx)`), and the
-   * curated mods now ship API 2 definitions, which the host loads another way. Listed in
-   * docs/PLANNED.md until it is rewritten against the API 2 host. */
-  it.skip(
+  it(
     "remembers a setting, and applies it to a new character",
     async () => {
       const mod = (await discovered).find((m) => m.id === "qol");
-      /* So this suite cannot pass by finding nothing. */
-      expect(mod, "qol is not in the curated list any more").toBeDefined();
-      if (!mod) return;
+      if (!mod) throw new Error("qol is not in the curated list any more");
 
-      const entry = mod.payload.find((p) => p.kind === "file" && p.path === "plugin.js");
-      expect(entry, "qol ships no plugin.js").toBeDefined();
-      if (!entry) return;
+      const manifest = validateManifest(await manifestDocumentOf(mod));
+      expect(manifest.runtime).toBe("in-process");
+      expect(manifest.entry).toBe("plugin.js");
+      const entry = mod.payload.find((p) => p.kind === "file" && p.path === manifest.entry);
+      if (!entry) throw new Error("qol ships no plugin.js");
       const { bytes } = await get(rawUrl(mod.repo, mod.tag, entry.path));
-      const source = new TextDecoder().decode(bytes);
-
-      const loaded = (await import(
-        /* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
-      )) as { default: ModPlugin };
-      const plugin = loaded.default;
-      expect(plugin.api).toBe(MOD_API_VERSION);
-
-      /* The player's toggles, resolved as the host resolves them: the manifest's
-       * defaults, read from the manifest that was downloaded beside the code. */
-      const manifest = await manifestOf(mod);
-      const rules = manifest["rules"] as ReadonlyArray<{ flag: string; default: boolean }>;
-      const flags: Record<string, boolean> = {};
-      for (const rule of rules) flags[rule.flag] = rule.default;
-      expect(flags["qol.rememberSettings"]).toBe(true);
-      expect(flags["qol.rememberCheats"]).toBe(false);
-
-      /* One preference store for both halves, exactly as the host gives one mod one
-       * store across a session. In-memory so the run leaves nothing behind. */
-      const store = new Map<string, string>();
-      const prefs = modPrefs(mod.id, {
-        getItem: (k) => store.get(k) ?? null,
-        setItem: (k, v) => void store.set(k, v),
-        removeItem: (k) => void store.delete(k),
-      });
-
-      /* ---- character one: change a setting through the '=' screen ---- */
-      const first = { options: new OptionState() } as unknown as GameState;
-      /* hooks() gets NO state - the host composes hooks before the game exists. */
-      const composed = composeModHooks([
-        plugin.hooks?.(modPluginContext(mod.id, flags, undefined, {}, { prefs })) ?? {},
-      ]);
-      if (composed) first.modHooks = composed;
-      expect(composed?.optionsChanged, "the mod listens for option changes").toBeTypeOf(
-        "function",
-      );
-
-      const before = optionsFingerprint(first);
-      first.options!.set("use_sound", true);
-      first.options!.hitpointWarn = 8;
-      first.options!.set("cheat_live", true); // must NOT be remembered
-      notifyOptionsChanged(first, before);
-
-      expect(store.size, "the mod wrote its preferences").toBe(1);
-
-      /* ---- character two: a brand-new one, built from table defaults ---- */
-      const second = { options: new OptionState() } as unknown as GameState;
-      expect(second.options!.get("use_sound")).toBe(false);
-      plugin.register?.(
-        {} as never,
-        modPluginContext(mod.id, flags, second, {}, { prefs, newCharacter: true }),
-      );
-
-      expect(second.options!.get("use_sound"), "the setting carried over").toBe(true);
-      expect(second.options!.hitpointWarn).toBe(8);
-      expect(second.options!.get("cheat_live"), "cheats are not inherited by default").toBe(
-        false,
-      );
-      expect(second.options!.get("score_live")).toBe(false);
-
-      /* ---- and a LOADED character is left exactly as its save had it ---- */
-      const loadedChar = { options: new OptionState() } as unknown as GameState;
-      plugin.register?.(
-        {} as never,
-        modPluginContext(mod.id, flags, loadedChar, {}, { prefs, newCharacter: false }),
-      );
-      expect(loadedChar.options!.get("use_sound"), "a save keeps what it was saved with").toBe(
-        false,
-      );
+      await checkQolOptions(bytes, manifest);
     },
     TIMEOUT,
   );

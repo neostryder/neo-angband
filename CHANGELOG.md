@@ -49,10 +49,12 @@ still calls itself.
 ## [Unreleased]
 
 ### Added
+- [Internal] [Compatibility] The Windows desktop lab can now run without opening or focusing a game window.
 - [Visible] [Modding-API] **Mod API 2.8.0 adds shop negotiation.** Mods with `registry:store` can accept, counter, change quantity, or cancel a trade using a player-known quote. Core checks each trade and reports when it completes so a mod can remember the agreed price.
 - [Internal] [Modding-API] **Mod repositories gain three build checks.** The checks report Core exports beyond the compatibility promise, engine floors that trail the newest published Core version, and player-facing item text that reveals unidentified properties.
 
 ### Fixed
+- [Visible] [Modding-API] An autoplayer's command to stand still in a shop entrance now opens the shop, just as a player's key does, but a rest turn does not.
 - [Visible] [Modding-API] **The Mods screen recognizes six fields that Core reads from mod records.** The unknown-field check accepts `type` on monster spells, `light-curse` on ego items, artifacts, and curses, `curse` on ego items, and `exp` on classes.
 - [Visible] [Modding-API] **Mods that replace the Mods screen can open a panel from the Game menu or the title screen.** The game opens its own Mods screen if the replacement fails. (neostryder/neo-angband#527)
 
