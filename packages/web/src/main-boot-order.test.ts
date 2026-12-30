@@ -62,6 +62,7 @@ function controllerHarness(command: () => unknown = () => null, save: () => void
     AUTOPLAYER_SPEED_MS: {}, say: vi.fn(), render: vi.fn(), t: () => "keyboard back", reportModFault: vi.fn(), faultMessage: String,
   };
   const emitted = ts.transpileModule(`let installedController = null; let installedControllerSpeed = null; let stopInstalledController = null; let MOD_AUTOPLAYER_TICK_MS = 120;
+let liveAutoplayerContinuation = null; let autoplayerDeathSlot = null;
 ${install.getText(source)}
 return { install: finishAutoplayerInstall, stop: () => stopInstalledController("Escape"), installed: () => installedController };`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText;
   const runtime = new Function(...Object.keys(deps), emitted)(...Object.values(deps)) as { install: (...args: unknown[]) => void; stop: () => void; installed: () => unknown };
@@ -105,6 +106,7 @@ describe("main controller boundaries", () => {
       modPluginContext: () => ({}), folderRuleFlags: new Map(), state: {}, modOwnFiles: () => ({}), sessionFacts: {},
       CapabilitySet: { fromManifest: () => ({}) }, controllerInstallOf: (controller: unknown) => ({ controller }),
       rollOnHeldForBirth: null, rollOnAutoplayerId: "probe", justConfirmedAutoplayerId: null, autoplayerConfirmationKey: () => "probe",
+      incomingAutoplayerContinuation: null,
       openModal: (run: () => unknown) => run(), say: vi.fn(), t: (_key: string, fallback: string) => fallback, render: vi.fn(),
       log: { error: vi.fn() }, faultMessage: String };
     const emitted = ts.transpileModule(`let pendingAutoplayerInstall = null;
@@ -119,6 +121,42 @@ return { pending: () => pendingAutoplayerInstall, confirm: confirmPendingAutopla
     expect(finishAutoplayerInstall).toHaveBeenCalledTimes(accepted ? 1 : 0);
     expect(reportModFault).not.toHaveBeenCalled();
     expect(runtime.pending()).toBeNull();
+  });
+
+  it.each([
+    { name: "the next character", stage: "resume", slot: "successor", profile: "main", digest: "current", newCharacter: true, worker: false, resumes: true },
+    { name: "an ordinary load", stage: "resume", slot: "successor", profile: "main", digest: "current", newCharacter: false, worker: false, resumes: false },
+    { name: "another slot", stage: "resume", slot: "other", profile: "main", digest: "current", newCharacter: true, worker: false, resumes: false },
+    { name: "another profile", stage: "resume", slot: "successor", profile: "other", digest: "current", newCharacter: true, worker: false, resumes: false },
+    { name: "a changed payload", stage: "resume", slot: "successor", profile: "main", digest: "changed", newCharacter: true, worker: false, resumes: false },
+    { name: "an unaccepted birth", stage: "birth", slot: "successor", profile: "main", digest: "current", newCharacter: true, worker: false, resumes: false },
+    { name: "a Worker", stage: "resume", slot: "successor", profile: "main", digest: "current", newCharacter: true, worker: true, resumes: false },
+  ])("honors or requests consent for $name", ({ stage, slot, profile, digest, newCharacter, worker, resumes }) => {
+    const source = ts.createSourceFile("main.ts", mainSource, ts.ScriptTarget.Latest, true);
+    const key = source.statements.find((item): item is ts.FunctionDeclaration => ts.isFunctionDeclaration(item) && item.name?.text === "continuationKey")!;
+    const loop = source.statements.find((item) => ts.isForOfStatement(item) && item.expression.getText(source) === "controllerCandidates()")!;
+    const loaded = { id: "probe", manifest: { name: "Probe" }, tier: { trust: "first-party", execution: worker ? "worker" : "in-process" },
+      plugin: { controller: () => ({ controller: () => null, onDeath: "end" }) } };
+    const finishAutoplayerInstall = vi.fn();
+    const deps = {
+      controllerCandidates: () => [loaded], consentBinding: () => digest, profileStore: { activeId: () => profile },
+      attachedSlot: () => slot, sessionFacts: { newCharacter }, incomingAutoplayerContinuation: JSON.stringify([stage, "probe", "successor", "main", "current"]),
+      rollOnAutoplayerId: "probe", rollOnHeldForBirth: null, justConfirmedAutoplayerId: null, autoplayerConfirmationKey: () => "probe",
+      finishAutoplayerInstall, currentOrPendingAutoplayerId: () => null, modHealth: () => ({ run: (_id: string, _site: string, run: () => unknown) => run() }),
+      modPluginContext: () => ({}), folderRuleFlags: new Map(), state: {}, modOwnFiles: () => ({}),
+      CapabilitySet: { fromManifest: () => ({}) }, controllerInstallOf: (install: unknown) => install,
+      reportModFault: vi.fn(), log: { error: vi.fn() }, faultMessage: String,
+    };
+    const emitted = ts.transpileModule(`let pendingAutoplayerInstall = null;
+let liveAutoplayerContinuation = null;
+${key.getText(source)}
+${loop.getText(source)}
+return { pendingAutoplayerInstall, liveAutoplayerContinuation };`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText;
+    const result = new Function(...Object.keys(deps), emitted)(...Object.values(deps));
+    expect(deps.reportModFault).not.toHaveBeenCalled();
+    expect(finishAutoplayerInstall).toHaveBeenCalledTimes(resumes ? 1 : 0);
+    expect(result.pendingAutoplayerInstall).toEqual(resumes ? null : expect.objectContaining({ loaded }));
+    expect(result.liveAutoplayerContinuation).toBe(resumes ? deps.incomingAutoplayerContinuation : null);
   });
 
   it("releases the keyboard while the Worker's other registrations remain alive", () => {

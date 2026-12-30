@@ -49,7 +49,10 @@ still calls itself.
 ## [Unreleased]
 
 ### Added
-- [Visible] [Modding-API] `Api2BirthPresenter.show` can now return a promise that Core awaits, and a result of `false` or `undefined` still falls back to character creation in Core.
+- [Visible] [Modding-API] Mod API 2.9.0 awaits in-process birth presenter decisions, so a mod can read saved preferences before choosing to run character creation, and a declined or failed presenter returns birth to Core.
+
+### Changed
+- [Visible] [UI] You can let the active autoplayer keep playing after its character dies and it creates a successor, until you take back the keyboard. The game still asks before an autoplayer plays any unrelated character you load.
 
 ## [1.23.0-beta.6] - 2026-12-29
 

@@ -126,6 +126,7 @@ export function currentBirthPresenter(): InstalledBirth | null {
 export function offerBirth(
   session: ModBirthSession,
   outcome: Promise<BirthChoice | null>,
+  acceptedBy?: (id: string) => void,
 ): Promise<BirthChoice | null | undefined> | undefined {
   const worker = workerBirthOwner();
   if (worker) {
@@ -152,5 +153,8 @@ export function offerBirth(
   const decision = taken === true
     ? outcome
     : Promise.resolve(taken).then((accepted) => accepted === true && currentBirthPresenter() === owner ? outcome : undefined, fail);
-  return decision.finally(() => region.release());
+  return decision.then((choice) => {
+    if (choice && currentBirthPresenter() === owner) acceptedBy?.(owner.id);
+    return choice;
+  }).finally(() => region.release());
 }

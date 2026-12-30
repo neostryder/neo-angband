@@ -70,6 +70,8 @@ function releaseHost(controller: AgentController) {
     const agentId = null;
     let installedControllerSpeed = () => {};
     let stopInstalledController = null;
+    let liveAutoplayerContinuation = null;
+    let autoplayerDeathSlot = null;
     const frozenDriver = Object.freeze;
     const faultMessage = String;
     const t = (_key, fallback, values) => fallback.replace("{name}", values.name);

@@ -1638,6 +1638,12 @@ function autoplayerConfirmationKey(id: string): string {
 // when rollOnRequest is set, removed by every other newGame, and consumed by the
 // boot after birth. The birth screen's own boot leaves it in place.
 const AUTOPLAYER_ROLL_ON_KEY = "neo-angband-autoplayer-roll-on";
+const AUTOPLAYER_CONTINUATION_KEY = "neo-angband-autoplayer-continuation";
+type ContinuationStage = "activation" | "birth" | "resume";
+function continuationKey(id: string, slot: string | null, stage: ContinuationStage): string | null {
+  const binding = consentBinding(id);
+  return slot && binding ? JSON.stringify([stage, id, slot, profileStore.activeId(), binding]) : null;
+}
 // The load-side twin (#430): "the autoplayer that held the keyboard asked,
 // through ctx.saves.load(id, { resumeAutoplayer }), to carry on with the stored
 // character it is loading". Written by the roster's load as { mod, slot } just
@@ -2459,6 +2465,7 @@ if (bootedNew && !birthPending && !needsSelect) {
       name: prev?.name ?? "",
       stats: p.statBirth.slice(0, 5),
       ...(prev?.roller ? { roller: prev.roller } : {}),
+      ...(prev?.birthOptions ? { birthOptions: prev.birthOptions } : {}),
     };
     writeBirthChoice(record);
   } catch {
@@ -7363,7 +7370,7 @@ setModProfilesControl((id, caps) => createModProfiles(id, caps, {
     ? { ok: false, reason: "Profiles can be switched before play begins." }
     : { ok: true },
   reload: () => {
-    for (const key of [FORCE_NEW_KEY, SKIP_TITLE_KEY, BIRTH_DONE_KEY, BIRTH_RNG_KEY, AUTOPLAYER_ROLL_ON_KEY, AUTOPLAYER_LOAD_ON_KEY]) reloadStorage.removeItem(key);
+    for (const key of [FORCE_NEW_KEY, SKIP_TITLE_KEY, BIRTH_DONE_KEY, BIRTH_RNG_KEY, AUTOPLAYER_ROLL_ON_KEY, AUTOPLAYER_LOAD_ON_KEY, AUTOPLAYER_CONTINUATION_KEY]) reloadStorage.removeItem(key);
     const url = new URL(location.href);
     url.searchParams.delete("new");
     url.searchParams.delete("seed");
@@ -7392,11 +7399,15 @@ setModSavesControl(createModSaves({
     }
     if (like) {
       try {
+        const player = state.actor.player;
+        const birthOptions = dead && player.race.name === like.race && player.cls.name === like.cls
+          && player.fullName === like.name ? state.options?.snapshot().birth : undefined;
         const record: StoredBirth = {
           raceName: like.race,
           className: like.cls,
           name: like.name ?? "",
           ...(like.stats && like.stats.length === 5 ? { stats: [...like.stats] } : {}),
+          ...(birthOptions ? { birthOptions } : {}),
         };
         writeBirthChoice(record);
       } catch {
@@ -7734,6 +7745,13 @@ function autosave(force = false): void {
 /** Start a brand-new character in a fresh roster slot (birth, then play). */
 function newGame(): void {
   suppressSave = true; // the outgoing page must not save into the new slot
+  const nextSlot = newCharId();
+  const id = rollOnRequest;
+  const nextContinuation = id && dead && installedController?.id === id && installedController.onDeath === "end"
+    && liveAutoplayerContinuation && liveAutoplayerContinuation === continuationKey(id, autoplayerDeathSlot, "resume")
+    ? continuationKey(id, nextSlot, "birth") : null;
+  reloadStorage.removeItem(AUTOPLAYER_CONTINUATION_KEY);
+  if (nextContinuation) reloadStorage.setItem(AUTOPLAYER_CONTINUATION_KEY, nextContinuation);
   try {
     if (rollOnRequest) reloadStorage.setItem(AUTOPLAYER_ROLL_ON_KEY, rollOnRequest);
     else reloadStorage.removeItem(AUTOPLAYER_ROLL_ON_KEY);
@@ -7746,7 +7764,7 @@ function newGame(): void {
    * be attached to anything while it goes, so its unload-time flush writes
    * nowhere rather than into either character. */
   detachSlot();
-  setActiveId(newCharId()); // a fresh slot so the new character does not
+  setActiveId(nextSlot); // a fresh slot so the new character does not
   // overwrite any existing one
   try {
     reloadStorage.setItem(FORCE_NEW_KEY, "1");
@@ -10485,6 +10503,8 @@ let installedController: {
  * and clears it.
  */
 let rollOnRequest: string | null = null;
+let liveAutoplayerContinuation: string | null = null;
+let autoplayerDeathSlot: string | null = null;
 let coreAgentSession: AgentSession | null = null;
 const installedPluginIds = new Set<string>();
 const agentId = params.get("agent");
@@ -11796,6 +11816,7 @@ function continueAdvance(
      * character another tab most recently resumed - a real hero, still alive over
      * there, with a memorial to prove otherwise. */
     const activeId = attachedSlot();
+    autoplayerDeathSlot = installedController ? activeId : null;
     // close_game's dead branch (ui-game.c:1152-1158): the tombstone IS the
     // port's dead-player save (decision 16 drops the resumable bytes), so a
     // failed metadata write loses the memorial and gets upstream's message.
@@ -13262,8 +13283,19 @@ async function maybeBirth(): Promise<BootStep> {
       pinnedName: argForceName() && argName() !== "" ? argName() : null,
       msg: (text) => say(text),
     });
-    const offered = offerBirth(modBirth.session, modBirth.outcome);
+    let acceptedBy: string | null = null;
+    const offered = offerBirth(modBirth.session, modBirth.outcome, (id) => { acceptedBy = id; });
     const offeredChoice = offered ? await offered : undefined;
+    if (incomingAutoplayerContinuation && requestedControllerId
+      && incomingAutoplayerContinuation === continuationKey(requestedControllerId, getActiveId(), "birth")) {
+      if (offeredChoice && acceptedBy === requestedControllerId) {
+        const resume = continuationKey(requestedControllerId, getActiveId(), "resume");
+        if (resume) reloadStorage.setItem(AUTOPLAYER_CONTINUATION_KEY, resume);
+      } else {
+        requestedControllerId = null;
+        reloadStorage.removeItem(AUTOPLAYER_ROLL_ON_KEY);
+      }
+    }
     const choice = offeredChoice !== undefined
       ? offeredChoice
       : await runBirth(term, players.races, players.classes, {
@@ -13759,6 +13791,7 @@ async function confirmControllerActivation(id: string): Promise<boolean> {
 
 async function activateAutoplayerCmd(modId: string): Promise<void> {
   if (!(await confirmControllerActivation(modId))) return;
+  const continuation = await confirmAutoplayerContinuation(modId, "activation");
   /* Marked HERE, before the reload, not left for the boot loop that runs after
    * it (#125): NOSCORE.BORG is the permanent, one-way, score-invalidating
    * mark (upstream's own player->noscore |= NOSCORE_BORG), and it stays that
@@ -13775,10 +13808,20 @@ async function activateAutoplayerCmd(modId: string): Promise<void> {
    * Every other boot still asks; see the install loop below. */
   try {
     reloadStorage.setItem(AUTOPLAYER_JUST_CONFIRMED_KEY, autoplayerConfirmationKey(modId));
+    if (continuation) reloadStorage.setItem(AUTOPLAYER_CONTINUATION_KEY, continuation);
   } catch {
     /* best-effort; worst case this one reload asks again, which is safe */
   }
   reloadAfterModChange({ resume: true });
+}
+
+async function confirmAutoplayerContinuation(id: string, stage: "activation" | "resume"): Promise<string | null> {
+  const loaded = controllerCandidates().find((candidate) => candidate.id === id);
+  if (loaded?.tier.trust !== "first-party" || loaded.tier.execution === "worker"
+    || !loaded.plugin.birth || !modHolds(id, "ui:birth.replace")) return null;
+  const key = continuationKey(id, attachedSlot(), stage);
+  if (!key || !await confirmYesNo(t("main.autoplayer.continue-after-death", "Continue after death? "))) return null;
+  return key === continuationKey(id, attachedSlot(), stage) ? key : null;
 }
 
 /**
@@ -13855,6 +13898,9 @@ async function confirmPendingAutoplayerInstall(): Promise<void> {
       );
       render();
       return;
+    }
+    if (pending.install.onDeath === "end") {
+      liveAutoplayerContinuation = await confirmAutoplayerContinuation(pending.loaded.id, "resume");
     }
     finishAutoplayerInstall(pending.loaded, pending.install);
     render();
@@ -16929,6 +16975,8 @@ function finishAutoplayerInstall(loaded: LoadedModPlugin, install: ModController
    * source, so a soak can tell a stray key from the mod giving up. */
   stopInstalledController = (source, reason) => {
     clearInterval(modTimer);
+    liveAutoplayerContinuation = null;
+    autoplayerDeathSlot = null;
     const id = installedController?.id ?? loaded.id;
     log.info(`mod:${id}`, `handed the keyboard back (${source})`);
     try {
@@ -16982,6 +17030,8 @@ try {
 } catch {
   /* best-effort; worst case this boot asks, which is the safe direction */
 }
+const incomingAutoplayerContinuation = reloadStorage.getItem(AUTOPLAYER_CONTINUATION_KEY);
+reloadStorage.removeItem(AUTOPLAYER_CONTINUATION_KEY);
 onModConsentChange((id) => {
   workerPlugins.get(id)?.teardown();
   if (installedController?.id === id) stopInstalledController?.(MOD_PERMISSION_TEXT.revoked);
@@ -17036,10 +17086,20 @@ for (const loaded of controllerCandidates()) {
      * screen is live - the same warn-and-confirm a first-time activation
      * gets, every single boot. */
     if (justConfirmedAutoplayerId === autoplayerConfirmationKey(loaded.id)) {
+      if (install.onDeath === "end" && incomingAutoplayerContinuation
+        && incomingAutoplayerContinuation === continuationKey(loaded.id, attachedSlot(), "activation")) {
+        liveAutoplayerContinuation = continuationKey(loaded.id, attachedSlot(), "resume");
+      }
       finishAutoplayerInstall(loaded, install);
     } else if (rollOnAutoplayerId === loaded.id) {
-      /* A profile can arm a controller, but it cannot accept the session dialog. */
-      pendingAutoplayerInstall = { loaded, install };
+      if (sessionFacts.newCharacter && install.onDeath === "end" && incomingAutoplayerContinuation
+        && loaded.tier.trust === "first-party" && loaded.tier.execution !== "worker"
+        && incomingAutoplayerContinuation === continuationKey(loaded.id, attachedSlot(), "resume")) {
+        liveAutoplayerContinuation = incomingAutoplayerContinuation;
+        finishAutoplayerInstall(loaded, install);
+      } else {
+        pendingAutoplayerInstall = { loaded, install };
+      }
     } else {
       pendingAutoplayerInstall = { loaded, install };
     }

@@ -391,6 +391,13 @@ export function createBirthSession(d: BirthSessionDeps): {
             /* keep buying */
           }
         });
+        const total = q.stats.reduce((sum, stat) => sum + stat, 0);
+        if (q.stats.some((stat, i) => stat !== buy.stats[i])
+          && q.stats.every((stat) => Number.isInteger(stat) && stat >= 8 && stat <= 17)
+          && total > 12 * STAT_MAX && total < 14 * STAT_MAX) {
+          method = "roller";
+          rolled = [...q.stats];
+        }
       } else {
         method = "roller";
         rolled = rollStats(d.rng);

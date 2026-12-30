@@ -183,6 +183,19 @@ describe("ctx birth session draft", () => {
     expect(s.randomName()).toMatchObject({ ok: false });
     expect(s.catalogue().namePinned).toBe(true);
   });
+
+  it("preserves a previous roll that point-buy cannot reproduce", async () => {
+    const stats = [8, 15, 14, 12, 14];
+    const { session: s, outcome } = session({
+      quickstart: { raceName: human.name, className: mage.name, stats },
+      previousName: "Aragorn II",
+      birthOptions: { birth_randarts: true },
+    });
+    expect(s.usePrevious()).toEqual({ ok: true });
+    expect(s.draft()).toMatchObject({ method: "roller", stats });
+    expect(s.accept()).toEqual({ ok: true });
+    expect(await outcome).toMatchObject({ name: "Aragorn III", rolledStats: stats, birthOptions: { birth_randarts: true } });
+  });
 });
 
 describe("birth runtime", () => {

@@ -58,7 +58,8 @@ describe("mod saves facade", () => {
     expect(legacy).not.toHaveBeenCalled();
     const rollOn = source.match(/else if \(rollOnAutoplayerId === loaded.id\) \{([\s\S]*?)\n {4}\}/u)?.[1];
     expect(rollOn).toContain("pendingAutoplayerInstall = { loaded, install }");
-    expect(rollOn).not.toContain("finishAutoplayerInstall");
+    expect(rollOn).toContain('loaded.tier.execution !== "worker"');
+    expect(rollOn).toContain("sessionFacts.newCharacter");
     expect(source).toContain(".then(confirmPendingAutoplayerInstall)");
   });
   it("exposes roster change events only through the saves facade", () => {
