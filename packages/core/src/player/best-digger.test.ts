@@ -4,7 +4,7 @@ import { OF, TV } from "../generated/index.js";
 import { OF_SIZE } from "../obj/types.js";
 import type { Curse } from "../obj/types.js";
 import type { GameObject } from "../obj/object.js";
-import { playerBestDiggerDigging } from "./best-digger.js";
+import { playerBestDiggerDigging, playerBestDiggerWithClause } from "./best-digger.js";
 
 /** A minimal melee-weapon-shaped object for the selection logic. */
 function weapon(
@@ -41,6 +41,14 @@ describe("playerBestDiggerDigging (player_best_digger + swap)", () => {
     const club = weapon(TV.HAFTED, 100);
     const dig = playerBestDiggerDigging([pick], [pick, club], 0, diggingByWeight);
     expect(dig).toBe(250);
+  });
+
+  it("keeps the wielded weapon on a tie", () => {
+    const sword = weapon(TV.SWORD, 150);
+    const shovel = weapon(TV.DIGGING, 150);
+
+    expect(playerBestDiggerWithClause([sword], [shovel, sword], 0, diggingByWeight))
+      .toBe("with your weapon");
   });
 
   it("does not swap away from a sticky-cursed wielded weapon", () => {

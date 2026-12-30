@@ -51,6 +51,8 @@ still calls itself.
 ### Fixed
 
 - [Visible] Choosing a mod's new character or confirming its activation now asks for and starts that mod, even when both Borg and Squire are installed, and the new character uses that mod's birth presenter when it is eligible.
+- [Visible] [Compatibility] **Digging now uses the weapon already in your hand when a tool in your pack would dig equally well.**
+- [Visible] [Compatibility] **Artifacts that have their own activation message now show it when you activate them.**
 
 ## [1.23.0-beta.8] - 2026-12-30
 

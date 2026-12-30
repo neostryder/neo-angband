@@ -466,11 +466,11 @@ describe("useAux (cmd-obj.c use_aux)", () => {
     expect(activationLine).toBe("Your Wooden Torch glows deep red...");
   });
 
-  it("an artifact's alt_msg overrides the activation message (cmd-obj.c L134)", () => {
+  it.each(["Your {kind} glows.", ""])("uses the artifact activation message with base message %j", (message) => {
     const state = makeState({ playerGrid: loc(5, 5) });
     maxDeviceSkill(state);
     const light = makeNamed("& Wooden Torch~", TV.LIGHT);
-    light.activation = { message: "Your {kind} glows." } as never;
+    light.activation = { message } as never;
     /* Only the alt_msg field of the artifact record matters here. */
     light.artifact = { name: "of Test", altMsg: "The torch blazes with white fire!" } as never;
     const h = carry(state, light);

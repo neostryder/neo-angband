@@ -1348,10 +1348,7 @@ export interface UseResult {
 
 /**
  * activation_message (cmd-obj.c L127): print an activated object's custom
- * message. The message text comes from the activation (activation.txt msg:),
- * but an artifact carrying its own alt_msg (artifact.txt msg:) overrides it -
- * and the override only fires when the activation itself defines a message. The
- * text is run through print_custom_message's {name}/{kind}/{s}/{is} object-tag
+ * message. The text is run through print_custom_message's {name}/{kind}/{s}/{is} object-tag
  * substitution (obj-util.c L1118): {name} -> object_desc(PREFIX|BASE), {kind} ->
  * object_kind_name (easy_know), {s}/{is} keyed on the stack count.
  */
@@ -1360,11 +1357,9 @@ function activationMessage(
   obj: GameObject,
   env: ObjCmdEnv,
 ): void {
-  if (!obj.activation?.message) return;
-  const message =
-    obj.artifact && obj.artifact.altMsg
-      ? obj.artifact.altMsg
-      : obj.activation.message;
+  if (!obj.activation) return;
+  const message = obj.artifact?.altMsg || obj.activation.message;
+  if (!message) return;
   const text = substituteTimedMessage(message, {
     name: describeObject(state, obj, ODESC.PREFIX | ODESC.BASE),
     kind: objDescNameFormat(obj.kind.name, null, false),

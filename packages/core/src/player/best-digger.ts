@@ -106,7 +106,7 @@ function bestDiggerSwap(
     const candidate = liveEquipment.slice();
     if (weaponSlot >= 0) candidate[weaponSlot] = obj;
     const score = computeDigging(candidate);
-    if (score > bestScore) {
+    if (score > bestScore || (score === bestScore && obj === currentWeapon)) {
       best = obj;
       bestScore = score;
     }
