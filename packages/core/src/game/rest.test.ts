@@ -18,7 +18,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { TMD } from "../generated/index.js";
+import { FlagSet } from "../bitflag.js";
+import { PF, TMD } from "../generated/index.js";
+import type { PlayerState } from "../player/calcs.js";
+import { PF_SIZE } from "../player/types.js";
 import { makeState } from "./harness.js";
 import type { GameState, PlayerCommand } from "./context.js";
 import {
@@ -171,6 +174,28 @@ describe("restAction: the REST_ conditional modes", () => {
 
     playerRestingCompleteSpecial(state);
     expect(playerIsResting(state)).toBe(false);
+  });
+
+  it.each([false, true])("rock cuts (mod effects: %s)", (modEffects) => {
+    const state = makeState();
+    const player = state.actor.player;
+    player.chp = player.mhp;
+    player.csp = player.msp;
+    player.timed[TMD.CUT] = 5;
+    const pflags = new FlagSet(PF_SIZE);
+    pflags.on(PF.ROCK);
+    state.playerState = { pflags } as PlayerState;
+    if (modEffects) state.modHooks = { completeRestEffects: () => ["cut", "poisoned"] };
+    state.resting = { count: REST_COMPLETE, turnsRested: 0 };
+
+    player.timed[TMD.POISONED] = 3;
+    playerRestingCompleteSpecial(state);
+    expect(playerIsResting(state)).toBe(true);
+
+    player.timed[TMD.POISONED] = 0;
+    playerRestingCompleteSpecial(state);
+    expect(playerIsResting(state)).toBe(false);
+    expect(player.timed[TMD.CUT]).toBe(5);
   });
 
   it("REST_COMPLETE uses the named effects instead of the ten, and an empty list waits on none", () => {

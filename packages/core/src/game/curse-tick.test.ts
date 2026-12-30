@@ -90,6 +90,20 @@ function equipCursed(
 }
 
 describe("processCurseTimeouts (game-world.c decrease_timeouts curse loop)", () => {
+  it.each([0, -1])("inactive curse timeout %i", (timeout) => {
+    const state = makeState({ playerGrid: loc(5, 5) });
+    const curse = curseIndexByName("vulnerability");
+    equipCursed(state, TV.AMULET, curse, 10, timeout);
+
+    processCurseTimeouts(state, {
+      curses: reg.curses,
+      effects: effectDeps(state),
+    });
+
+    const obj = state.gear.store.get(state.actor.player.equipment[0]!)!;
+    expect(obj.curses![curse]).toEqual({ power: 10, timeout });
+  });
+
   it("a live curse timeout just counts down when it has not expired", () => {
     const state = makeState({ playerGrid: loc(5, 5) });
     const poison = curseIndexByName("poison");

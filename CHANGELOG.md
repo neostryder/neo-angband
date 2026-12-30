@@ -51,6 +51,8 @@ still calls itself.
 ### Fixed
 
 - [Visible] [Compatibility] **The SDK checker accepts valid data-only mods, including the starter from ModForge's first tutorial.** It validates the original manifest with its schema envelope and reports unsupported schema versions instead of silently skipping them.
+- [Visible] [Balance] **Cuts no longer keep characters with the Rock flag resting indefinitely.** Their cuts do not heal during complete rest, so rest ignores them, including with mod-configured rest effects. Poison and other conditions still count, as in upstream Angband.
+- [Visible] [Save-Compat] **Timers for inactive item curses now stay at zero.** Old saves with negative curse timers load with those timers reset to zero. Active curses keep their timing and strength, as in upstream Angband.
 
 ## [1.23.0-beta.9] - 2026-12-30
 

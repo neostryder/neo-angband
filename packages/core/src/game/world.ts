@@ -142,16 +142,12 @@ const COMPLETE_REST_DEFAULT: readonly number[] = [
 
 function completeRestBlocked(state: GameState): boolean {
   const named = state.modHooks?.completeRestEffects?.();
-  const t = state.actor.player.timed;
-  if (!Array.isArray(named)) {
-    for (const idx of COMPLETE_REST_DEFAULT) if ((t[idx] ?? 0) > 0) return true;
-    return false;
-  }
-  for (const name of named) {
-    const idx = timedNameToIdx(name);
-    if (idx >= 0 && (t[idx] ?? 0) > 0) return true;
-  }
-  return false;
+  const effects = Array.isArray(named) ? named.map(timedNameToIdx) : COMPLETE_REST_DEFAULT;
+  const timed = state.actor.player.timed;
+  const isRock = playerHasWorld(state, PF.ROCK);
+  return effects.some(
+    (idx) => idx >= 0 && (idx !== TMD.CUT || !isRock) && (timed[idx] ?? 0) > 0,
+  );
 }
 
 /** player_of_has over the live derived state (racial + worn object flags). */

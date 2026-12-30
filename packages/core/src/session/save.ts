@@ -1121,7 +1121,10 @@ function deserializeCurseList(
   for (let i = 0; i < reg.curseMax; i++) out.push({ power: 0, timeout: 0 });
   for (const c of saved) {
     const i = ids.curseIndex(c.id);
-    if (i !== undefined) out[i] = { power: c.power, timeout: c.timeout };
+    if (i === undefined) continue;
+    const time = reg.curses[i]?.obj.time;
+    const maxTimeout = time ? time.base + time.dice * time.sides + time.mBonus : 0;
+    out[i] = { power: c.power, timeout: maxTimeout > 0 ? Math.max(0, c.timeout) : 0 };
   }
   return out;
 }

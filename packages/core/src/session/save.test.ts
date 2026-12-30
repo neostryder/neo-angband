@@ -110,6 +110,32 @@ function playTurns(game: StartedGame, count: number): void {
 }
 
 describe("saveGame / loadGame round trip (decision 9)", () => {
+  it("normalizes legacy curse timers", () => {
+    const game = startGame(pack, { seed: 590, depth: 2 });
+    const reg = game.booted.registries;
+    const kind = reg.objects.kinds.find((entry) => entry?.tval === TV.AMULET)!;
+    const curses = reg.objects.curses;
+    const vulnerability = curses.findIndex((entry) => entry?.name === "vulnerability");
+    const poison = curses.findIndex((entry) => entry?.name === "poison");
+    const teleportation = curses.findIndex((entry) => entry?.name === "teleportation");
+    const obj = objectNew(kind);
+    obj.curses = curses.map(() => ({ power: 0, timeout: 0 }));
+    obj.curses[vulnerability] = { power: 4, timeout: 20 };
+    obj.curses[poison] = { power: 5, timeout: 25 };
+    obj.curses[teleportation] = { power: 6, timeout: -1 };
+    const handle = invenCarry(game.state.gear, game.state.actor.player, obj, {
+      quiverSlotSize: reg.constants.quiverSlotSize,
+      thrownQuiverMult: reg.constants.thrownQuiverMult,
+    });
+
+    const saved = JSON.parse(JSON.stringify(saveGame(game))) as SavedGame;
+    const restored = loadGame(pack, saved).state.gear.store.get(handle)!;
+
+    expect(restored.curses?.[vulnerability]).toEqual({ power: 4, timeout: 0 });
+    expect(restored.curses?.[poison]).toEqual({ power: 5, timeout: 25 });
+    expect(restored.curses?.[teleportation]).toEqual({ power: 6, timeout: 0 });
+  });
+
   it("restores a deployed decoy for the live cave_find_decoy path", () => {
     const game = startGame(pack, { seed: 909, depth: 3 });
     const state = game.state;

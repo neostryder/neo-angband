@@ -116,7 +116,7 @@ export function processCurseTimeouts(
     if (!obj || !obj.curses) continue;
     for (let j = 0; j < deps.curses.length; j++) {
       const data = obj.curses[j];
-      if (!data || !data.power) continue;
+      if (!data || !data.power || data.timeout <= 0) continue;
       data.timeout--;
       if (data.timeout === 0) {
         if (doCurseEffect(state, obj, j, deps)) {
